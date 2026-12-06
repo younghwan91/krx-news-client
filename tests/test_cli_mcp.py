@@ -396,8 +396,9 @@ def test_readme_cli_commands_parse(readme):
 def test_server_json_matches_package():
     import tomllib
 
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
-    server = json.loads((ROOT / "server.json").read_text())
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    version = pyproject["project"]["version"]
+    server = json.loads((ROOT / "server.json").read_text(encoding="utf-8"))
     package = server["packages"][0]
     assert server["version"] == package["version"] == version
     assert package["runtimeArguments"][0]["value"] == f"krx-news-client[mcp]=={version}"
@@ -407,7 +408,7 @@ def test_server_json_matches_package():
 
 def test_readme_carries_mcp_registry_name():
     # MCP 레지스트리는 PyPI README 에서 이 줄을 찾아 패키지 소유를 확인한다.
-    name = json.loads((ROOT / "server.json").read_text())["name"]
+    name = json.loads((ROOT / "server.json").read_text(encoding="utf-8"))["name"]
     assert f"mcp-name: {name}" in (ROOT / "README.md").read_text(encoding="utf-8")
 
 
@@ -421,7 +422,8 @@ def test_readme_mcp_client_configs_run_the_real_entry_point(readme):
     section = text[text.index("<!-- mcp-configs:start -->"):text.index("<!-- mcp-configs:end -->")]
     blocks = re.findall(r"```json\n(.*?)```", section, re.S)
     assert len(blocks) >= 3
-    scripts = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["scripts"]
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    scripts = pyproject["project"]["scripts"]
     for block in blocks:
         config = json.loads(block)
         servers = config.get("mcpServers") or config.get("servers")
