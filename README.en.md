@@ -34,12 +34,13 @@ pip install krx-news-client   # Python 3.11+
 ```
 
 ```python
-from krx_news_client import YonhapScraper
-async with YonhapScraper() as yna:   # no key (Yonhap Market+ RSS)
-    for a in (await yna.scrape_news())[:3]: print(f"{a.published_at:%m-%d %H:%M}", a.tickers, a.title)
+from krx_news_client import get_news
+
+for a in get_news(limit=3):   # no key (Yonhap Market+ RSS)
+    print(f"{a.published_at:%m-%d %H:%M}", a.tickers, a.title)
 ```
 
-Runs as-is in Jupyter or `python -m asyncio` (in a script, wrap it in `async def main()` and call `asyncio.run(main())`). It prints the latest Yonhap Market+ articles, newest first; a `Company[code]` mention in the article lands in `tickers`. Actual output from 2026-11-26:
+Runs as-is in a script or in Jupyter. It prints the latest Yonhap Market+ articles, newest first; a `Company[code]` mention in the article lands in `tickers`. Actual output from 2026-11-26:
 
 ```text
 11-26 19:49 ['101000'] KS인더스트리, 50억원 유상증자…프라임라이트투자조합1호에 제3자배정
@@ -47,7 +48,14 @@ Runs as-is in Jupyter or `python -m asyncio` (in a script, wrap it in `async def
 11-26 18:35 [] 무디스 "AI확산에 동일 산업 내 기업 간 신용도 격차 확대될 것"
 ```
 
-Disclosures come through `DartScraper.from_env()` (`DART_API_KEY`, free at [opendart.fss.or.kr](https://opendart.fss.or.kr/)), and news searched by company name through `NaverNewsScraper.from_env()` (`NAVER_CLIENT_ID` and `NAVER_CLIENT_SECRET`, free from the [Naver Developers console](https://developers.naver.com/apps/#/register) with the "Search" API enabled). See the [examples gallery](#examples-gallery).
+| Function | Returns | Key |
+|---|---|---|
+| `get_news(tickers=["005930"])` | Latest Yonhap section articles | none |
+| `get_disclosures(["005930"], keyword="자기주식", days=7)` | DART filings from the last 7 days (corrections left out by default) | `DART_API_KEY` (free at [opendart.fss.or.kr](https://opendart.fss.or.kr/)) |
+| `read_disclosure("20261126000830")` | Filing text for a receipt number | `DART_API_KEY` |
+| `search_news("삼성전자", tickers=["005930"])` | Naver news search results | `NAVER_CLIENT_ID` and `NAVER_CLIENT_SECRET` (free from the [Naver Developers console](https://developers.naver.com/apps/#/register) with the "Search" API enabled) |
+
+Each call opens a fresh connection. For polling loops or backfills, use the async classes (`DartScraper`, `YonhapScraper`, `NaverNewsScraper`) instead; see the [examples gallery](#examples-gallery).
 
 ## In Your Terminal
 

@@ -1,6 +1,7 @@
 """krx-news-client — 한국 주식시장 뉴스/공시 수집 클라이언트 라이브러리."""
 
 from krx_news_client.dedup import Deduplicator
+from krx_news_client.easy import get_disclosures, get_news, read_disclosure, search_news
 from krx_news_client.models.schemas import (
     KST,
     Disclosure,
@@ -58,4 +59,8 @@ __all__ = [
     "quarter_ranges",
     "YonhapFeedError",
     "YonhapScraper",
+    "get_disclosures",
+    "get_news",
+    "read_disclosure",
+    "search_news",
 ]
