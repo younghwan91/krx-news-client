@@ -12,21 +12,72 @@ New here? Start with the [README](../README.en.md).
 
 ## Detailed Usage
 
-### Toss: Article Bodies & Per-Ticker History
+### Synchronous Functions and DataFrames
 
-> Since about 2026-10-30 (first confirmed 2026-11-26, rechecked 12-06) Toss blocks session-less requests, so the calls below raise `TossBlockedError`. Get news from `YonhapScraper` or `NaverNewsScraper` (see the README).
+Functions you call once without `await`. They run in scripts and in Jupyter (where an event loop is already running, they use a fresh loop in a worker thread).
+
+```python
+from krx_news_client import find_company, get_disclosures, get_news, read_disclosure, search_news, to_dataframe
+
+get_news(["market", "industry"], tickers=["005930"], limit=10)   # Yonhap, no key
+get_disclosures(["삼성전자", "000660"], keyword="자기주식", days=365)  # DART_API_KEY
+read_disclosure("20261029800391", max_chars=4000)                 # filing text
+search_news("삼성전자", tickers=["005930"], limit=50)              # NAVER_CLIENT_ID and SECRET
+find_company("현대자동차")                                         # Company(corp_code, name, stock_code, ...)
+
+df = to_dataframe(get_disclosures(["삼성전자"], days=365))          # pip install 'krx-news-client[pandas]'
+df.to_csv("samsung.csv", encoding="utf-8-sig")                     # BOM so Excel reads Korean correctly
+```
+
+Each call opens a fresh connection; use the async classes below for polling loops or backfills. Time columns from `to_dataframe` keep the KST time zone; making them naive shifts them by nine hours in a database.
+
+### Looking Up Companies by Name
+
+`get_disclosures`, the CLI's `-t` and the MCP `ticker` argument take a DART company name wherever a stock code goes. Names are resolved with DART's company list (`corpCode.xml`, a 3.6 MB zip, about 4,000 listed companies).
+
+- **Names are DART's formal Korean names.** Spaces and Latin case are ignored. "현대차" does not exist; "현대자동차" does. An unknown name raises `ValueError` with close names (`Did you mean: 현대차증권 (001500), 현대자동차 (005380)?`).
+- **When two companies share a name, the current one wins.** This happens when an old entity and the post-merger one share a name (삼성물산 000830 and 028260). The most recently modified one in DART is chosen; if the dates tie, it raises instead of guessing.
+- **Stock codes start with a digit** (including new codes such as `0068Y0`), so six-letter Latin names such as `SIMPAC` are not mistaken for codes. ETF and ETN codes are reported as not filing on DART.
+- **The list stays in process memory for a day** and is never written to disk. The first download takes about a second.
+- **Up to 10 tickers are searched per company.** Calling `list.json` with `corp_code` usually takes one call per company and has no 3-month window, so `days` goes up to 3660 (about ten years). With no tickers or more than 10, the whole market is scanned and filtered, capped at 7 days.
+
+```python
+from krx_news_client import CompanyDirectory, DartScraper
+from krx_news_client.companies import load_companies
+
+async with DartScraper.from_env() as dart:
+    companies = await load_companies(dart)          # CompanyDirectory, cached for a day
+    samsung = companies.resolve("삼성전자")          # Company(corp_code="00126380", stock_code="005930", ...)
+    rows = await dart.scrape_disclosures(bgn_de="20160101", end_de="20261231", corp_code=samsung.corp_code)
+```
+
+### Yonhap RSS
+
+No key needed. Returns the current snapshot of the section feeds (`market` for Market+, `economy`, `industry`, `news` for everything), newest first. RSS carries no article body, so `content` is empty and `summary` holds the opening. `tickers` comes from `Company[005930]` mentions in the title or summary; articles without one have none (on 2026-12-06, 16 of 401 articles across the four feeds had one).
+
+```python
+async with YonhapScraper() as yna:
+    articles = await yna.scrape_news(["market", "industry"])   # returns the rest if one feed fails
+    strict = await yna.scrape_news(["market"], strict=True)     # raises on the first failure
+```
+
+Per the [RSS notice](https://www.yna.co.kr/rss/index), the feeds are for personal, non-commercial use, and they carry "no AI training or use". That is why the MCP server leaves them out.
+
+### Naver Search API
+
+`NaverNewsScraper.from_env()` reads `NAVER_CLIENT_ID` and `NAVER_CLIENT_SECRET` (missing keys raise `NaverKeyMissingError` with signup steps). Search companies by name; six-digit codes match almost nothing.
 
 ```python
 from datetime import date
 
-async with TossScraper() as scraper:
-    detail = await scraper.fetch_article_detail(articles[0].url)  # Full body, sentiment label, original URL
-    raw = await scraper.fetch_article_detail_raw(articles[0].url)  # Same as raw dict (preserves body block structure)
-    history = await scraper.scrape_company_news(                  # Per-ticker news, paginated backward
-        "005930", since=date(2025, 6, 1), max_pages=20     # date = 00:00 KST of that day
-    )
-    items, _ = await scraper.company_news_page("005930", number=1)  # One page as raw dict
+async with NaverNewsScraper.from_env() as naver:
+    news = await naver.search_news("삼성전자", tickers=["005930"], since=date(2026, 11, 20), limit=300)
 ```
+
+- `limit` is 1 to 1,099 (`start` stops at 1,000). With `since`, paging stops once a whole page is older.
+- `tickers` are attached to the results as given. A search hit is not guaranteed to be about that stock, so they are never added automatically.
+- Out-of-range arguments raise `ValueError` before any request; API errors raise `NaverAPIError` (with signup steps on 401/403).
+- The [terms](https://developers.naver.com/products/terms/) forbid storing or caching results (except up to 21 days of server history), feeding them to AI, and giving them to third parties. That is why the CLI's `search` has no `--csv`.
 
 ### DART: Polling & Backfilling
 
@@ -42,7 +93,7 @@ disclosures = await scraper.scrape_disclosures(
 )
 ```
 
-For raw DART responses, use `search_disclosures` (one page), `search_disclosures_all` (all pages), or `search_disclosures_range` (multi-year, multi-market). DART restricts searches without a specific company to **3 calendar months**, which `search_disclosures_range` splits automatically via `quarter_ranges`:
+For one company, pass `corp_code=` (see [Looking Up Companies by Name](#looking-up-companies-by-name)) to get only its filings with no date window. For raw DART responses, use `search_disclosures` (one page), `search_disclosures_all` (all pages), or `search_disclosures_range` (multi-year, multi-market). DART restricts searches without a specific company to **3 calendar months**, which `search_disclosures_range` splits automatically via `quarter_ranges`:
 
 ```python
 rows = await scraper.search_disclosures_range(bgn_de="20160901", end_de="20260915", corp_cls=["Y", "K"])
@@ -64,6 +115,22 @@ while True:
 ```
 
 The same scraper instance can be called across multiple `asyncio.run` invocations (it recreates the HTTP client when the event loop changes). More examples are in [`examples/`](../examples/).
+
+### Toss: Article Bodies & Per-Ticker History
+
+> Since about 2026-10-30 (first confirmed 2026-11-26, rechecked 12-06) Toss blocks session-less requests, so the calls below raise `TossBlockedError`. Get news from `YonhapScraper` or `NaverNewsScraper` (see the README).
+
+```python
+from datetime import date
+
+async with TossScraper() as scraper:
+    detail = await scraper.fetch_article_detail(articles[0].url)  # Full body, sentiment label, original URL
+    raw = await scraper.fetch_article_detail_raw(articles[0].url)  # Same as raw dict (preserves body block structure)
+    history = await scraper.scrape_company_news(                  # Per-ticker news, paginated backward
+        "005930", since=date(2025, 6, 1), max_pages=20     # date = 00:00 KST of that day
+    )
+    items, _ = await scraper.company_news_page("005930", number=1)  # One page as raw dict
+```
 
 ## Design Rationale
 
@@ -126,28 +193,41 @@ Request throttling defaults to 0.5–1.5s random jitter for Toss (`BaseScraper` 
 
 ```mermaid
 flowchart LR
-    Caller["Caller Process\n(e.g. quant-airflow)"]
+    Caller["Python code · krx-news CLI\n· MCP server"]
 
     subgraph Client["krx-news-client"]
         direction TB
-        Toss["TossScraper\n.scrape_news()\n.fetch_article_detail()\n.scrape_company_news()"]
-        Dart["DartScraper\n.scrape_disclosures()\n.search_disclosures_range()\n.fetch_document()"]
-        Base["BaseScraper\nRandom UA · Throttling\nRetries · 429 Backoff"]
-        Schema["schemas.py\nNewsArticle · Disclosure\nDisclosureDocument"]
+        Easy["easy.py (sync)\nget_news · get_disclosures\nread_disclosure · search_news\nfind_company"]
+        Queries["queries.py · companies.py\nname → stock code · corp_code\nper-company / whole-market search"]
+        Yonhap["YonhapScraper"]
+        Naver["NaverNewsScraper"]
+        Dart["DartScraper"]
+        Toss["TossScraper\n(blocked since about 2026-10-30)"]
+        Base["BaseScraper\nthrottle · retries · 429 backoff"]
+        Schema["schemas.py\nNewsArticle · Disclosure · Company"]
+        Frame["frame.py\nto_dataframe"]
 
-        Toss --> Base
+        Easy --> Queries --> Dart
+        Easy --> Yonhap
+        Easy --> Naver
+        Yonhap --> Base
+        Naver --> Base
         Dart --> Base
-        Toss -->|_make_article| Schema
-        Dart -->|_make_disclosure| Schema
+        Toss --> Base
+        Base -.-> Schema
+        Schema -.-> Frame
     end
 
-    TossAPI[("Toss Securities\nwts-info-api\n(Unofficial internal API)")]
-    DartAPI[("DART\nopendart.fss.or.kr\n(Official Open API)")]
+    YnaAPI[("Yonhap RSS\n(no key)")]
+    NaverAPI[("Naver Search API\n(free key)")]
+    DartAPI[("DART Open API\nlist.json · document.xml\n· corpCode.xml")]
+    TossAPI[("Toss Securities\n(unofficial internal API)")]
 
-    Caller -->|await scraper.scrape_news()\n / scrape_disclosures()| Client
-    Base -->|POST dashboard feed\nGET article detail & company news| TossAPI
-    Base -->|GET list.json\n/ document.xml| DartAPI
-    Client -->|list[NewsArticle]\n / list[Disclosure]| Caller
+    Caller --> Client
+    Base --> YnaAPI
+    Base --> NaverAPI
+    Base --> DartAPI
+    Base --> TossAPI
 ```
 
 `BaseScraper` handles shared transport concerns (retries on 429/5xx only, 429 backoff), while each scraper only parses source responses into normalized schemas.

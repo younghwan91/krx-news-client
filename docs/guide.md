@@ -12,21 +12,72 @@
 
 ## 상세 사용법
 
-### 토스: 본문·종목별 이력
+### 동기 함수와 DataFrame
 
-> 2026-10-30 무렵부터(2026-11-26 처음 확인, 12-06 재확인) 토스가 세션 없는 요청을 막아 아래 호출은 `TossBlockedError`를 올린다. 뉴스는 README의 `YonhapScraper`·`NaverNewsScraper`로 받는다.
+`await` 없이 한 번 부르고 끝나는 함수다. 스크립트와 Jupyter 어디서나 돈다(Jupyter처럼 이미 이벤트 루프가 도는 곳에서는 별도 스레드의 새 루프에서 돈다).
+
+```python
+from krx_news_client import find_company, get_disclosures, get_news, read_disclosure, search_news, to_dataframe
+
+get_news(["market", "industry"], tickers=["005930"], limit=10)   # 연합뉴스, 키 없음
+get_disclosures(["삼성전자", "000660"], keyword="자기주식", days=365)  # DART_API_KEY
+read_disclosure("20261029800391", max_chars=4000)                 # 원문 텍스트
+search_news("삼성전자", tickers=["005930"], limit=50)              # NAVER_CLIENT_ID·SECRET
+find_company("현대자동차")                                         # Company(corp_code, name, stock_code, ...)
+
+df = to_dataframe(get_disclosures(["삼성전자"], days=365))          # pip install 'krx-news-client[pandas]'
+df.to_csv("삼성전자.csv", encoding="utf-8-sig")                     # 엑셀에서 한글이 깨지지 않게 BOM
+```
+
+부를 때마다 연결을 새로 연다. 폴링 루프나 백필은 아래 비동기 클래스를 쓴다. `to_dataframe`의 시각 열은 KST 시간대를 그대로 가진다 -- naive로 바꾸면 DB에서 9시간 밀린다.
+
+### 회사명으로 찾기
+
+`get_disclosures`, CLI의 `-t`, MCP의 `ticker`는 종목코드 자리에 DART 회사명을 받는다. 이름은 DART 고유번호 목록(`corpCode.xml`, zip 3.6MB, 상장사 약 4천 곳)으로 푼다.
+
+- **이름은 DART 정식 이름이다.** 띄어쓰기와 영문 대소문자는 무시한다. "현대차"는 없고 "현대자동차"가 있다. 못 찾으면 가까운 이름을 담은 `ValueError`를 낸다(`Did you mean: 현대차증권 (001500), 현대자동차 (005380)?`).
+- **같은 이름이 둘이면 현재 법인을 고른다.** 옛 법인과 합병 뒤 법인이 같은 이름인 경우(삼성물산 000830·028260)다. DART 변경일이 가장 최근인 곳을 고르고, 변경일까지 같으면 고르지 않고 오류를 낸다.
+- **종목코드는 숫자로 시작한다**(`0068Y0` 같은 새 코드 포함). 그래서 `SIMPAC`처럼 6자리 영문 이름을 코드로 오인하지 않는다. ETF·ETN 코드는 DART 공시 대상이 아니라고 알려 준다.
+- **목록은 프로세스 메모리에 하루 둔다.** 디스크에는 쓰지 않는다. 처음 한 번 받는 데 1초 안팎이다.
+- **종목이 10개 이하면 회사별로 검색한다.** `list.json`을 `corp_code`로 부르면 회사마다 보통 한 번 호출로 끝나고, DART의 3개월 기간 제한이 없어 `days`를 최대 3660(약 10년)까지 받는다. 종목이 없거나 11개 이상이면 전체 시장을 받아 거르고 최대 7일이다.
+
+```python
+from krx_news_client import CompanyDirectory, DartScraper
+from krx_news_client.companies import load_companies
+
+async with DartScraper.from_env() as dart:
+    companies = await load_companies(dart)          # CompanyDirectory, 하루 캐시
+    samsung = companies.resolve("삼성전자")          # Company(corp_code="00126380", stock_code="005930", ...)
+    rows = await dart.scrape_disclosures(bgn_de="20160101", end_de="20261231", corp_code=samsung.corp_code)
+```
+
+### 연합뉴스 RSS
+
+키가 필요 없다. 섹션 피드(`market` 마켓+, `economy`, `industry`, `news` 전체 최신)의 현재 스냅샷을 최신순으로 돌려준다. RSS에 본문은 없어 `content`는 비고 `summary`에 앞부분이 들어간다. `tickers`는 제목·요약의 `회사명[005930]` 표기에서 뽑는다 -- 표기가 없는 기사는 비어 있다(2026-12-06 기준 네 피드 401건 중 16건에만 있었다).
+
+```python
+async with YonhapScraper() as yna:
+    articles = await yna.scrape_news(["market", "industry"])   # 피드 하나가 실패해도 나머지를 돌려준다
+    strict = await yna.scrape_news(["market"], strict=True)     # 실패를 그대로 올린다
+```
+
+[RSS 안내](https://www.yna.co.kr/rss/index)에 따라 비상업적 개인 용도로만 쓸 수 있고, 피드에 "AI 학습 및 활용 금지"가 붙어 있다. MCP 서버에 넣지 않은 이유다.
+
+### 네이버 검색 API
+
+`NaverNewsScraper.from_env()`가 `NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET`을 읽는다(없으면 발급 방법을 담은 `NaverKeyMissingError`). 종목은 이름으로 찾는다 -- 6자리 코드로는 기사가 거의 걸리지 않는다.
 
 ```python
 from datetime import date
 
-async with TossScraper() as scraper:
-    detail = await scraper.fetch_article_detail(articles[0].url)  # 본문 전체·감성 라벨·언론사 원문 URL
-    raw = await scraper.fetch_article_detail_raw(articles[0].url)  # 같은 것을 원본 dict 로(본문 블록 구조 유지)
-    history = await scraper.scrape_company_news(                  # 종목별 뉴스, 과거로 페이징
-        "005930", since=date(2025, 6, 1), max_pages=20     # date 는 그날 00:00 KST
-    )
-    items, _ = await scraper.company_news_page("005930", number=1)  # 원본 dict 한 페이지
+async with NaverNewsScraper.from_env() as naver:
+    news = await naver.search_news("삼성전자", tickers=["005930"], since=date(2026, 11, 20), limit=300)
 ```
+
+- `limit`은 1~1099다(`start`가 1000까지라 그 너머는 넘길 수 없다). `since`를 주면 한 페이지가 통째로 그보다 오래됐을 때 더 넘기지 않는다.
+- `tickers`는 결과에 붙일 종목코드다. 검색 결과가 그 종목 기사라는 보장이 없어서 자동으로 붙이지 않는다.
+- 범위 밖 인자는 요청 전에 `ValueError`, API 오류는 `NaverAPIError`(401·403이면 키 안내 포함)다.
+- [이용약관](https://developers.naver.com/products/terms/)상 결과를 저장·캐싱할 수 없고(서버 이력 조회용 최대 21일 예외), AI 입력이나 제3자 제공도 안 된다. 그래서 CLI `search`에는 `--csv`가 없다.
 
 ### DART: 폴링과 백필
 
@@ -42,7 +93,7 @@ disclosures = await scraper.scrape_disclosures(
 )
 ```
 
-DART 원본 응답이 필요하면 `search_disclosures`(한 페이지)/`search_disclosures_all`(전 페이지)/`search_disclosures_range`(여러 해·여러 시장). DART는 기업을 지정하지 않은 검색을 **달력 3개월**로 제한하는데, `search_disclosures_range`가 `quarter_ranges`로 알아서 쪼갠다:
+한 회사만 볼 때는 `corp_code=`(위 [회사명으로 찾기](#회사명으로-찾기))를 넘기면 기간 제한 없이 그 회사 공시만 받는다. DART 원본 응답이 필요하면 `search_disclosures`(한 페이지)/`search_disclosures_all`(전 페이지)/`search_disclosures_range`(여러 해·여러 시장). DART는 기업을 지정하지 않은 검색을 **달력 3개월**로 제한하는데, `search_disclosures_range`가 `quarter_ranges`로 알아서 쪼갠다:
 
 ```python
 rows = await scraper.search_disclosures_range(bgn_de="20160901", end_de="20260915", corp_cls=["Y", "K"])
@@ -64,6 +115,22 @@ while True:
 ```
 
 같은 스크레이퍼를 `asyncio.run`으로 여러 번 불러도 된다(이벤트 루프가 바뀌면 HTTP 클라이언트를 새로 만든다). 더 많은 예제는 [`examples/`](../examples/)에 있다.
+
+### 토스: 본문·종목별 이력
+
+> 2026-10-30 무렵부터(2026-11-26 처음 확인, 12-06 재확인) 토스가 세션 없는 요청을 막아 아래 호출은 `TossBlockedError`를 올린다. 뉴스는 README의 `YonhapScraper`·`NaverNewsScraper`로 받는다.
+
+```python
+from datetime import date
+
+async with TossScraper() as scraper:
+    detail = await scraper.fetch_article_detail(articles[0].url)  # 본문 전체·감성 라벨·언론사 원문 URL
+    raw = await scraper.fetch_article_detail_raw(articles[0].url)  # 같은 것을 원본 dict 로(본문 블록 구조 유지)
+    history = await scraper.scrape_company_news(                  # 종목별 뉴스, 과거로 페이징
+        "005930", since=date(2025, 6, 1), max_pages=20     # date 는 그날 00:00 KST
+    )
+    items, _ = await scraper.company_news_page("005930", number=1)  # 원본 dict 한 페이지
+```
 
 ## 왜 이렇게 만들었나
 
@@ -126,28 +193,41 @@ while True:
 
 ```mermaid
 flowchart LR
-    Caller["호출 프로세스\n(예: quant-airflow)"]
+    Caller["파이썬 코드 · krx-news CLI\n· MCP 서버"]
 
     subgraph Client["krx-news-client"]
         direction TB
-        Toss["TossScraper\n.scrape_news()\n.fetch_article_detail()\n.scrape_company_news()"]
-        Dart["DartScraper\n.scrape_disclosures()\n.search_disclosures_range()\n.fetch_document()"]
-        Base["BaseScraper\nUA 무작위 선택 · 간격 조절(throttle)\n재시도 · 429 백오프"]
-        Schema["schemas.py\nNewsArticle · Disclosure\nDisclosureDocument"]
+        Easy["easy.py (동기)\nget_news · get_disclosures\nread_disclosure · search_news\nfind_company"]
+        Queries["queries.py · companies.py\n회사명 → 종목코드·corp_code\n회사별 / 전체 시장 검색"]
+        Yonhap["YonhapScraper"]
+        Naver["NaverNewsScraper"]
+        Dart["DartScraper"]
+        Toss["TossScraper\n(2026-10-30 무렵부터 차단)"]
+        Base["BaseScraper\n간격 조절 · 재시도 · 429 백오프"]
+        Schema["schemas.py\nNewsArticle · Disclosure · Company"]
+        Frame["frame.py\nto_dataframe"]
 
-        Toss --> Base
+        Easy --> Queries --> Dart
+        Easy --> Yonhap
+        Easy --> Naver
+        Yonhap --> Base
+        Naver --> Base
         Dart --> Base
-        Toss -->|_make_article| Schema
-        Dart -->|_make_disclosure| Schema
+        Toss --> Base
+        Base -.-> Schema
+        Schema -.-> Frame
     end
 
-    TossAPI[("토스증권\nwts-info-api\n(비공식 내부 API)")]
-    DartAPI[("DART\nopendart.fss.or.kr\n(공식 Open API)")]
+    YnaAPI[("연합뉴스 RSS\n(키 없음)")]
+    NaverAPI[("네이버 검색 API\n(무료 키)")]
+    DartAPI[("DART Open API\nlist.json · document.xml\n· corpCode.xml")]
+    TossAPI[("토스증권\n(비공식 내부 API)")]
 
-    Caller -->|await scraper.scrape_news()\n / scrape_disclosures()| Client
-    Base -->|POST 대시보드 피드\nGET 기사 상세·종목별 뉴스| TossAPI
-    Base -->|GET list.json\n/ document.xml| DartAPI
-    Client -->|list[NewsArticle]\n / list[Disclosure]| Caller
+    Caller --> Client
+    Base --> YnaAPI
+    Base --> NaverAPI
+    Base --> DartAPI
+    Base --> TossAPI
 ```
 
 `BaseScraper`가 재시도(429·5xx만)·429 백오프 등 공통 처리를 맡고, 각 스크레이퍼는 매체 응답을 파싱해 정규화된 스키마로 바꾸는 일만 한다.
