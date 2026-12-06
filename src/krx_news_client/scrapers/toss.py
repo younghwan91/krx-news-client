@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import urllib.parse
+from collections.abc import Sequence
 from datetime import date, datetime
 from typing import Any
 
@@ -88,14 +89,32 @@ class TossBlockedError(TossResponseError):
     같으므로 재시도하지 않고, ``scrape_news(strict=False)``·``fetch_article_detail``
     에서도 삼키지 않고 올린다(조용한 0건·None 이 되지 않게). 대체 소스는
     ``YonhapScraper``·``NaverNewsScraper``. ``response`` 에 원 응답이 있다.
+    우회(브라우저 세션 위조)는 하지 않는다 -- 접근 통제다.
+
+    Attributes:
+        response: 거절한 원 응답(없으면 None).
     """
 
     def __init__(self, response: httpx.Response | None = None) -> None:
+        """메시지를 ``BLOCKED_HELP`` 로 고정해 만든다.
+
+        Args:
+            response: 거절한 원 응답.
+        """
         self.response = response
         super().__init__(BLOCKED_HELP)
 
 
 def _is_blocked(response: httpx.Response) -> bool:
+    """응답이 토스의 세션 차단(400 ``invalid-client-state``)인가.
+
+    Args:
+        response: 검사할 응답.
+
+    Returns:
+        400 이고 ``error.code`` 가 ``BLOCKED_ERROR_CODE`` 면 True. 본문이 JSON 이
+        아니거나 모양이 다르면 False.
+    """
     if response.status_code != 400:
         return False
     try:
@@ -108,6 +127,14 @@ _TAG_RE = re.compile(r"<[^>]+>")
 
 
 def build_article_url(news_id: str) -> str:
+    """토스 newsId 로 기사 페이지 URL 을 만든다(``news_id_from_url`` 의 역).
+
+    Args:
+        news_id: 토스 newsId.
+
+    Returns:
+        ``https://tossinvest.com/news?contentType=news&contentParams=…`` 형식 URL.
+    """
     content_params = json.dumps(
         {"id": news_id}, ensure_ascii=False, separators=(",", ":")
     )
@@ -118,7 +145,14 @@ def build_article_url(news_id: str) -> str:
 
 
 def news_id_from_url(url: str) -> str | None:
-    """``build_article_url`` 의 역. 토스 기사 URL 에서 newsId 를 꺼낸다."""
+    """``build_article_url`` 의 역. 토스 기사 URL 에서 newsId 를 꺼낸다.
+
+    Args:
+        url: 토스 기사 URL(문자열이 아니면 ``str`` 로 바꿔 읽는다).
+
+    Returns:
+        newsId. ``contentParams`` 가 없거나 형식이 틀리면 None.
+    """
     try:
         params = urllib.parse.parse_qs(urllib.parse.urlparse(str(url)).query)
         return str(json.loads(params["contentParams"][0])["id"])
@@ -131,6 +165,12 @@ def normalize_stock_code(code: str) -> str:
 
     7자리이고 ``A`` 로 시작할 때만 벗긴다 -- 해외 코드(``AMX…``, ``NAS…``)에
     ``removeprefix("A")`` 를 무조건 걸면 코드가 망가진다.
+
+    Args:
+        code: 토스 종목코드. 앞뒤 공백은 벗기고, None 은 빈 문자열로 다룬다.
+
+    Returns:
+        ``A`` 를 벗긴 6자리 코드, 해당하지 않으면 공백만 벗긴 원래 코드.
     """
     code = str(code or "").strip()
     if len(code) == 7 and code.startswith("A"):
@@ -138,8 +178,48 @@ def normalize_stock_code(code: str) -> str:
     return code
 
 
+def is_stock_code(value: str) -> bool:
+    """6자리 KRX 종목코드 꼴인가(``005930``·``A005930``·``0068Y0``). 숫자로 시작해야 한다.
+
+    Args:
+        value: 검사할 값(``A`` 접두 허용).
+
+    Returns:
+        ``normalize_stock_code`` 한 값이 숫자로 시작하는 ASCII 영숫자 6자리면 True.
+    """
+    code = normalize_stock_code(value)
+    return len(code) == 6 and code.isascii() and code.isalnum() and code[0].isdigit()
+
+
+def ticker_list(tickers: str | Sequence[str] | None) -> list[str]:
+    """``tickers`` 인자를 리스트로 만든다. 문자열 하나는 ``[값]`` 으로 감싼다.
+
+    ``set("005930")`` 처럼 문자열을 그대로 돌면 글자 단위로 쪼개져 조용히 틀린
+    결과가 나온다. 종목 목록을 받는 공개 함수는 모두 이 함수로 받는다.
+
+    Args:
+        tickers: 종목코드·회사명 하나, 여럿, 또는 None.
+
+    Returns:
+        값들의 리스트(순서 그대로). None·빈 값이면 빈 리스트.
+    """
+    if tickers is None:
+        return []
+    if isinstance(tickers, str):
+        return [tickers]
+    return list(tickers)
+
+
 def _is_pagination_limit(response: httpx.Response) -> bool:
-    """400 응답이 토스의 오프셋 한계(``bad-request.pagination-limit``)인가."""
+    """400 응답이 토스의 오프셋 한계(``bad-request.pagination-limit``)인가.
+
+    Args:
+        response: 검사할 응답.
+
+    Returns:
+        400 이고 ``error.code`` 가 ``PAGINATION_LIMIT_CODE`` 면 True. 본문이 JSON 이
+        아니거나 모양이 다르면 False.
+    """
     if response.status_code != 400:
         return False
     try:
@@ -149,7 +229,15 @@ def _is_pagination_limit(response: httpx.Response) -> bool:
 
 
 def extract_body_text(blocks: list[dict[str, Any]] | None) -> str:
-    """상세 응답의 ``content`` 블록에서 본문(요약·소제목·문단)만 태그 없이 잇는다."""
+    """상세 응답의 ``content`` 블록에서 본문(요약·소제목·문단)만 태그 없이 잇는다.
+
+    Args:
+        blocks: 상세 응답의 ``content`` 블록 목록. None 이면 빈 문자열.
+
+    Returns:
+        ``summary``·``sub_headline``·``text`` 블록의 텍스트를 줄바꿈으로 이은 것
+        (빈 블록은 뺀다).
+    """
     parts = [
         _TAG_RE.sub("", block.get("content") or "").strip()
         for block in blocks or []
@@ -159,14 +247,42 @@ def extract_body_text(blocks: list[dict[str, Any]] | None) -> str:
 
 
 class TossScraper(BaseScraper):
+    """토스증권 WTS 뉴스(비공식 내부 API) 클라이언트.
+
+    2026-10-30 무렵부터 토스가 브라우저 세션 없는 요청을 ``400 invalid-client-state``
+    로 거절해 지금은 모든 요청이 ``TossBlockedError`` 로 끝난다. 세션 위조로
+    우회하지 않는다(``BLOCKED_HELP`` 의 대체 소스를 쓸 것).
+
+    Attributes:
+        source: ``NewsSource.TOSS``.
+        base_url: 토스 WTS 정보 API 기본 URL(``API_BASE``).
+        min_delay: 요청 사이 무작위 지연의 하한(초).
+        max_delay: 요청 사이 무작위 지연의 상한(초).
+        default_headers: 모든 요청에 붙일 헤더(``Referer``).
+    """
+
     source = NewsSource.TOSS
     base_url = API_BASE
     min_delay = 0.5
     max_delay = 1.5
     default_headers = {"Referer": "https://tossinvest.com/"}
 
-    async def _request(self, method: str, url: str, **kwargs) -> httpx.Response:
-        """세션 차단(``400 invalid-client-state``)이면 ``TossBlockedError`` 로 바꿔 올린다."""
+    async def _request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        """세션 차단(``400 invalid-client-state``)이면 ``TossBlockedError`` 로 바꿔 올린다.
+
+        Args:
+            method: HTTP 메서드.
+            url: 요청 URL.
+            **kwargs: ``httpx.AsyncClient.request`` 로 그대로 넘길 인자.
+
+        Returns:
+            2xx 응답.
+
+        Raises:
+            TossBlockedError: 토스가 세션 검사로 거절했다(재시도하지 않는다 -- 400).
+            httpx.HTTPStatusError: 그 밖의 HTTP 오류(재시도 후).
+            httpx.RequestError: 연결·타임아웃 오류(재시도 후).
+        """
         try:
             return await super()._request(method, url, **kwargs)
         except httpx.HTTPStatusError as e:
@@ -186,8 +302,14 @@ class TossScraper(BaseScraper):
                 돌려준다. True 면 첫 실패를 그대로 올린다 -- 결측을 조용히 넘기면
                 안 되는 호출부용.
 
+        Returns:
+            ``ALL_HIGHLIGHT``·``HOT``·``SOARING_STOCK`` 피드 순으로 이은 기사 목록
+            (피드 사이 중복은 그대로 둔다).
+
         Raises:
             TossBlockedError: 토스가 세션 검사로 거절했다(``strict`` 와 무관).
+            httpx.HTTPStatusError: ``strict=True`` 이고 HTTP 오류(재시도 후).
+            httpx.RequestError: ``strict=True`` 이고 연결·타임아웃 오류(재시도 후).
         """
         articles: list[NewsArticle] = []
         for feed_type, category in FEED_TYPES.items():
@@ -204,6 +326,20 @@ class TossScraper(BaseScraper):
     async def _fetch_feed(
         self, feed_type: str, category: NewsCategory
     ) -> list[NewsArticle]:
+        """대시보드 피드 하나를 받아 ``NewsArticle`` 로 바꾼다.
+
+        Args:
+            feed_type: 토스 피드 종류(``FEED_TYPES`` 의 키).
+            category: 이 피드의 기사에 붙일 분류.
+
+        Returns:
+            ``newsId``·``title`` 이 있는 항목만 바꾼 기사 목록.
+
+        Raises:
+            TossBlockedError: 토스가 세션 검사로 거절했다.
+            httpx.HTTPStatusError: 그 밖의 HTTP 오류(재시도 후).
+            httpx.RequestError: 연결·타임아웃 오류(재시도 후).
+        """
         resp = await self.fetch_post(
             DASHBOARD_NEWS_URL, json={"type": feed_type}
         )
@@ -215,7 +351,16 @@ class TossScraper(BaseScraper):
             if (article := self._parse_item(item, category)) is not None
         ]
 
-    def _parse_item(self, item: dict, category: NewsCategory) -> NewsArticle | None:
+    def _parse_item(self, item: dict[str, Any], category: NewsCategory) -> NewsArticle | None:
+        """대시보드 피드 항목 하나를 ``NewsArticle`` 로 바꾼다.
+
+        Args:
+            item: 피드 응답 ``result.news`` 의 항목.
+            category: 붙일 분류.
+
+        Returns:
+            기사. ``newsId`` 나 ``title`` 이 없으면 None.
+        """
         news_id = item.get("newsId")
         title = item.get("title")
         if not news_id or not title:
@@ -244,12 +389,21 @@ class TossScraper(BaseScraper):
         따로 짜고 있던 것을 여기로 옮겼다). ``fetch_article_detail`` 은 이 위에서
         파싱만 한다.
 
+        없는 ID 는 200 ``{"result": null}``, 형식이 틀린 ID 는 400 -- 둘 다 None.
+        그 외 HTTP 오류는 그대로 올린다.
+
         Args:
             news_id_or_url: 토스 newsId(``NewsArticle.news_id``) 또는 토스 기사 URL
                 (``NewsArticle.url``).
 
-        없는 ID 는 200 ``{"result": null}``, 형식이 틀린 ID 는 400 -- 둘 다 None.
-        그 외 HTTP 오류는 그대로 올린다.
+        Returns:
+            ``result.kr`` dict. 없는 기사(200 ``result: null``·400·404), 비었거나
+            dict 가 아닌 응답, newsId 를 꺼낼 수 없는 URL 이면 None.
+
+        Raises:
+            TossBlockedError: 토스가 세션 검사로 거절했다(None 으로 삼키지 않는다).
+            httpx.HTTPStatusError: 400·404 외의 HTTP 오류(재시도 후).
+            httpx.RequestError: 연결·타임아웃 오류(재시도 후).
         """
         news_id = news_id_from_url(news_id_or_url) if "://" in news_id_or_url else news_id_or_url
         if not news_id:
@@ -268,13 +422,21 @@ class TossScraper(BaseScraper):
     async def fetch_article_detail(self, news_id_or_url: str) -> NewsArticle | None:
         """기사 하나의 전체 본문. 없는 기사면 None.
 
+        반환 ``NewsArticle`` 은 ``content`` 에 본문 전체, ``summary`` 에 토스 요약
+        문장, ``sentiment``·``original_url`` 까지 채운다. ``category`` 는 상세에
+        정보가 없어 ``MARKET`` 이다. 원본 dict 가 필요하면 ``fetch_article_detail_raw``.
+
         Args:
             news_id_or_url: 토스 newsId(``NewsArticle.news_id``) 또는 토스 기사 URL
                 (``NewsArticle.url``).
 
-        반환 ``NewsArticle`` 은 ``content`` 에 본문 전체, ``summary`` 에 토스 요약
-        문장, ``sentiment``·``original_url`` 까지 채운다. ``category`` 는 상세에
-        정보가 없어 ``MARKET`` 이다. 원본 dict 가 필요하면 ``fetch_article_detail_raw``.
+        Returns:
+            기사. 없는 기사, 제목이 없는 응답, newsId 를 꺼낼 수 없는 URL 이면 None.
+
+        Raises:
+            TossBlockedError: 토스가 세션 검사로 거절했다(None 으로 삼키지 않는다).
+            httpx.HTTPStatusError: 400·404 외의 HTTP 오류(재시도 후).
+            httpx.RequestError: 연결·타임아웃 오류(재시도 후).
         """
         # URL(→ ``NewsArticle.id`` 해시)은 요청한 ID 로 만든다 -- 응답의 ``id`` 가
         # 형식이 달라도 소비자의 dedup 키가 흔들리지 않게.
@@ -309,12 +471,24 @@ class TossScraper(BaseScraper):
         ``last_page`` 는 토스가 준 값을 그대로 전하지만 **믿으면 안 된다**
         (``COMPANY_NEWS_URL`` 주석).
 
+        Args:
+            code: 종목코드. ``005930`` 또는 ``A005930`` (6자리로 정규화).
+            number: 페이지 번호(1부터).
+            size: 페이지 크기, 1~100.
+
+        Returns:
+            ``(items, last_page)``. ``items`` 는 ``result.body`` 의 원본 dict 목록,
+            ``last_page`` 는 토스의 ``lastPage``(믿지 말 것).
+
         Raises:
             ValueError: 코드가 6자리 형식이 아니거나, ``number < 1``(토스는 400),
                 ``size`` 가 1~100 밖(101 이상은 토스가 **조용히 빈 body**),
                 ``number * size > 10_000``(토스는 400 ``pagination-limit``).
                 마지막 둘은 요청을 보내기 전에 막는다.
             TossResponseError: 응답에 ``result.body`` 리스트가 없다.
+            TossBlockedError: 토스가 세션 검사로 거절했다.
+            httpx.HTTPStatusError: 그 밖의 HTTP 오류(재시도 후).
+            httpx.RequestError: 연결·타임아웃 오류(재시도 후).
         """
         stock_code = self._validate_code(code)
         self._validate_page(number, size)
@@ -339,6 +513,13 @@ class TossScraper(BaseScraper):
     ) -> list[NewsArticle]:
         """종목 하나의 뉴스를 과거로 넘겨 모은다(백필 가능). 결과는 최신순, id 중복 제거.
 
+        종목 페이지에는 시장 전체 기사(예: "코스피 마감")도 섞인다 -- 이런 기사는
+        ``tickers`` 가 비어 있다. 요청 간격은 ``BaseScraper`` 의 0.5~1.5초 무작위
+        지연을 그대로 쓴다(``min_delay``/``max_delay`` 로 조절).
+
+        빈 페이지가 오면 끝으로 본다. 2페이지 이후에 서버가 400
+        ``pagination-limit`` 을 주면 경고 로그를 남기고 그때까지 모은 것을 돌려준다.
+
         Args:
             code: 종목코드. ``005930`` 또는 ``A005930`` (6자리로 정규화). ISIN 등
                 다른 형식은 ``ValueError`` -- 토스는 이런 코드에 오류 없이 0건을 준다.
@@ -351,9 +532,17 @@ class TossScraper(BaseScraper):
             page_size: 페이지 크기, 1~100. 101 이상은 토스가 오류 없이 빈 결과를
                 주므로 ``ValueError``.
 
-        종목 페이지에는 시장 전체 기사(예: "코스피 마감")도 섞인다 -- 이런 기사는
-        ``tickers`` 가 비어 있다. 요청 간격은 ``BaseScraper`` 의 0.5~1.5초 무작위
-        지연을 그대로 쓴다(``min_delay``/``max_delay`` 로 조절).
+        Returns:
+            ``published_at`` 내림차순(최신순)으로 정렬한, ``news_id`` 로 중복을 뺀
+            기사 목록(``since`` 이후만).
+
+        Raises:
+            ValueError: 코드가 6자리 형식이 아니거나 ``page_size`` 가 1~100 밖이다.
+            TossBlockedError: 토스가 세션 검사로 거절했다.
+            TossResponseError: 응답에 ``result.body`` 리스트가 없다.
+            httpx.HTTPStatusError: HTTP 오류(재시도 후). 2페이지 이후의
+                ``pagination-limit`` 400 은 예외 대신 거기서 멈춘다.
+            httpx.RequestError: 연결·타임아웃 오류(재시도 후).
         """
         stock_code = self._validate_code(code)
         self._validate_page(1, page_size)
@@ -398,6 +587,19 @@ class TossScraper(BaseScraper):
 
     @staticmethod
     def _validate_code(code: str) -> str:
+        """종목코드를 6자리로 정규화하고 형식을 확인한다.
+
+        토스는 형식이 틀린 코드(ISIN 등)에 오류 없이 0건을 주므로 여기서 막는다.
+
+        Args:
+            code: ``005930`` 또는 ``A005930`` 형식 종목코드.
+
+        Returns:
+            6자리 코드(숫자·영대문자).
+
+        Raises:
+            ValueError: 정규화한 코드가 6자리 숫자·영대문자가 아니다.
+        """
         stock_code = normalize_stock_code(code)
         if not _STOCK_CODE_RE.match(stock_code):
             raise ValueError(
@@ -407,6 +609,16 @@ class TossScraper(BaseScraper):
 
     @staticmethod
     def _validate_page(number: int, size: int) -> None:
+        """페이지 번호·크기가 토스 종목별 뉴스 한계 안인지 요청 전에 확인한다.
+
+        Args:
+            number: 페이지 번호(1부터).
+            size: 페이지 크기.
+
+        Raises:
+            ValueError: ``number < 1``, ``size`` 가 1~``MAX_COMPANY_NEWS_PAGE_SIZE`` 밖,
+                또는 ``number * size > MAX_COMPANY_NEWS_OFFSET``.
+        """
         if number < 1:
             raise ValueError(f"number starts at 1 (got {number})")
         if not 1 <= size <= MAX_COMPANY_NEWS_PAGE_SIZE:
@@ -422,13 +634,30 @@ class TossScraper(BaseScraper):
 
     @staticmethod
     def _since_to_datetime(since: date | datetime | None) -> datetime | None:
+        """``since`` 를 tz 있는 비교용 시각으로 바꾼다.
+
+        Args:
+            since: ``date`` 면 그날 00:00 KST, naive ``datetime`` 이면 KST 로 본다.
+                tz 있는 ``datetime`` 은 그대로.
+
+        Returns:
+            tz 있는 ``datetime``. ``since`` 가 None 이면 None.
+        """
         if since is None:
             return None
         if not isinstance(since, datetime):
             return datetime(since.year, since.month, since.day, tzinfo=KST)
         return since if since.tzinfo is not None else since.replace(tzinfo=KST)
 
-    def _parse_company_item(self, item: dict) -> NewsArticle | None:
+    def _parse_company_item(self, item: dict[str, Any]) -> NewsArticle | None:
+        """종목별 뉴스 항목 하나를 ``NewsArticle``(``STOCK`` 분류, ``nation="KR"``)로 바꾼다.
+
+        Args:
+            item: 종목별 뉴스 응답 ``result.body`` 의 항목.
+
+        Returns:
+            기사. ``id``·``title``·읽을 수 있는 ``createdAt`` 중 하나라도 없으면 None.
+        """
         news_id = item.get("id")
         title = item.get("title")
         published_at = self._parse_date(item.get("createdAt"))
@@ -451,8 +680,16 @@ class TossScraper(BaseScraper):
         )
 
     @staticmethod
-    def _extract_tickers(item: dict) -> list[str]:
-        tickers = []
+    def _extract_tickers(item: dict[str, Any]) -> list[str]:
+        """피드 항목의 ``relatedStocks`` 에서 종목코드를 6자리로 모은다.
+
+        Args:
+            item: 대시보드 피드 항목.
+
+        Returns:
+            ``stockCode`` 가 있는 관련 종목의 정규화한 코드 목록(응답 순서).
+        """
+        tickers: list[str] = []
         for stock in item.get("relatedStocks") or []:
             code = stock.get("stockCode", "")
             if code:
@@ -466,6 +703,12 @@ class TossScraper(BaseScraper):
         오프셋이 없으면 KST 로 간주한다(토스는 한국 서비스이고, 실측 시각 분포가
         KST 장 시간대와 맞는다 — 모듈 상단 ``KST`` 주석 참고). 오프셋이 붙어
         오면 그걸 그대로 존중한다.
+
+        Args:
+            text: ISO 8601 시각 문자열.
+
+        Returns:
+            tz 있는 ``datetime``. 비었거나 형식이 틀리면 None.
         """
         if not text:
             return None

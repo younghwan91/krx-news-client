@@ -18,7 +18,8 @@ from __future__ import annotations
 import argparse
 import functools
 import sys
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
@@ -30,6 +31,10 @@ from krx_news_client.queries import (
     recent_disclosures,
 )
 from krx_news_client.scrapers.dart import DartAPIError, DartQuotaExceededError, DartScraper
+
+if TYPE_CHECKING:
+    # 타입 표기 전용. 실제 import 는 build_server 안에서 한다(mcp 는 선택 설치).
+    from mcp.server.mcpserver import MCPServer
 
 _INSTRUCTIONS = f"""\
 한국 상장사 DART 전자공시를 읽는 도구입니다.
@@ -48,8 +53,25 @@ _MISSING_KEY = (
 )
 
 
-def build_server(dart_factory=DartScraper.from_env):
-    """서버 객체를 만든다. 테스트는 ``dart_factory`` 로 목 스크레이퍼를 넣는다."""
+def build_server(
+    dart_factory: Callable[[], DartScraper] = DartScraper.from_env,
+) -> MCPServer:
+    """서버 객체를 만든다. 테스트는 ``dart_factory`` 로 목 스크레이퍼를 넣는다.
+
+    도구 ``recent_disclosures``·``read_disclosure``(둘 다 읽기 전용)와 프롬프트
+    ``disclosure_briefing`` 을 등록한다. 뉴스 도구는 넣지 않는다(모듈 설명 참고).
+
+    Args:
+        dart_factory: 도구를 부를 때마다 새 ``DartScraper`` 를 만드는 함수.
+            ``ValueError``(키 없음)를 내면 도구는 발급 안내가 담긴
+            ``ToolError`` 로 답한다.
+
+    Returns:
+        ``run("stdio")`` 로 띄울 수 있는 MCP 서버.
+
+    Raises:
+        SystemExit: ``mcp`` extra 가 설치되지 않았을 때(설치 명령 안내).
+    """
     try:
         from mcp.server.mcpserver import MCPServer
         from mcp.server.mcpserver.exceptions import ToolError
@@ -71,21 +93,55 @@ def build_server(dart_factory=DartScraper.from_env):
     read_only = ToolAnnotations(readOnlyHint=True, openWorldHint=True, idempotentHint=True)
 
     def open_dart() -> DartScraper:
+        """``dart_factory`` 로 스크레이퍼를 만든다.
+
+        Returns:
+            새 ``DartScraper``. 호출자가 ``async with`` 로 닫는다.
+
+        Raises:
+            ToolError: 키가 없을 때(``_MISSING_KEY`` 안내).
+        """
         try:
             return dart_factory()
         except ValueError as e:
             raise ToolError(_MISSING_KEY) from e
 
-    def expected_errors(fn):
+    def expected_errors(
+        fn: Callable[..., Awaitable[Any]],
+    ) -> Callable[..., Awaitable[Any]]:
         """잘못된 인자·DART 오류는 모델이 읽고 고칠 수 있게 메시지째 돌려준다.
 
         SDK 는 ``ToolError`` 가 아닌 예외의 메시지를 숨긴다("Error executing tool").
         재시도 뒤에도 실패한 HTTP 오류(DART 점검·503)도 그대로 알려, 모델이 "공시 없음"이
         아니라 "DART 에 닿지 못함"이라고 답하게 한다. 메시지의 키는 이미 가려져 있다.
+
+        ``functools.wraps`` 로 감싸므로 SDK 는 ``__wrapped__`` 를 따라가 원래 함수의
+        시그니처·docstring 으로 도구 스키마와 설명을 만든다.
+
+        Args:
+            fn: 감쌀 비동기 도구 함수.
+
+        Returns:
+            ``ValueError``·``DartAPIError``·``DartQuotaExceededError``·
+            ``httpx.HTTPError`` 를 ``ToolError`` 로 바꿔 올리는 래퍼.
         """
 
         @functools.wraps(fn)
-        async def wrapper(*args, **kwargs):
+        async def wrapper(*args: Any, **kwargs: Any) -> Any:
+            """``fn`` 을 부르고, 예상한 오류를 ``ToolError`` 로 바꾼다.
+
+            Args:
+                *args: ``fn`` 에 그대로 넘길 위치 인자.
+                **kwargs: ``fn`` 에 그대로 넘길 키워드 인자.
+
+            Returns:
+                ``fn`` 의 반환값.
+
+            Raises:
+                ToolError: ``fn`` 이 ``ValueError``·``DartAPIError``·
+                    ``DartQuotaExceededError``·``httpx.HTTPError`` 를 냈을 때.
+                    메시지는 원래 예외의 ``str``.
+            """
             try:
                 return await fn(*args, **kwargs)
             except (ValueError, DartAPIError, DartQuotaExceededError, httpx.HTTPError) as e:
@@ -117,6 +173,10 @@ def build_server(dart_factory=DartScraper.from_env):
             limit: Maximum rows, default 30.
 
         Each row has rcept_no; pass it to read_disclosure for the full text.
+
+        Returns:
+            Rows with rcept_no, date (KST filing date), company, ticker, title,
+            market, is_correction and url (dart.fss.or.kr).
         """
         async with open_dart() as dart:
             items = await recent_disclosures(
@@ -139,13 +199,25 @@ def build_server(dart_factory=DartScraper.from_env):
             rcept_no: 14-digit receipt number from recent_disclosures (or the end of a
                 dart.fss.or.kr URL).
             max_chars: Maximum characters to return (default 8000). Raise it to read on.
+
+        Returns:
+            The filing text. When cut, it ends with a note of how many characters
+            were left out.
         """
         async with open_dart() as dart:
             return await disclosure_text(dart, rcept_no, max_chars=max_chars)
 
     @server.prompt(title="종목 공시 브리핑")
     def disclosure_briefing(ticker: str, days: str = "7") -> str:
-        """한 종목의 최근 공시를 찾아 원문을 읽고 브리핑한다."""
+        """한 종목의 최근 공시를 찾아 원문을 읽고 브리핑한다.
+
+        Args:
+            ticker: 6자리 종목코드나 DART 회사명.
+            days: 최근 며칠(기본 "7"). 프롬프트 문구에 그대로 들어간다.
+
+        Returns:
+            모델에게 줄 지시문.
+        """
         return (
             f"recent_disclosures(ticker={ticker!r}, days={days}) 로 공시를 찾고, 정정이 아닌 "
             "주요 공시 3건까지 read_disclosure 로 원문을 읽어 무엇이 결정됐는지(금액·일정·상대방) "
@@ -156,6 +228,19 @@ def build_server(dart_factory=DartScraper.from_env):
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """``krx-news-client-mcp`` 진입점: stdio MCP 서버를 띄운다.
+
+    Args:
+        argv: 명령행 인자(프로그램 이름 제외). None 이면 ``sys.argv[1:]``.
+
+    Returns:
+        프로세스 종료 코드. ``--version`` 이면 버전을 찍고 0, 아니면 서버가
+        끝난 뒤 0.
+
+    Raises:
+        SystemExit: argparse 가 끝낼 때(``--help``·잘못된 옵션), 또는 ``mcp``
+            extra 가 설치되지 않았을 때.
+    """
     parser = argparse.ArgumentParser(
         prog="krx-news-client-mcp",
         description="DART 공시를 AI 에이전트에 주는 MCP 서버 (stdio). DART_API_KEY 가 필요합니다.",

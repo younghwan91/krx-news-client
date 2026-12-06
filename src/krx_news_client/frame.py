@@ -22,6 +22,14 @@ EMPTY_COLUMNS = ("published_at", "source", "title", "url")
 
 
 def _plain(value: Any) -> Any:
+    """Enum 이면 그 값(``NewsSource.DART`` → ``"dart"``)으로, 아니면 그대로.
+
+    Args:
+        value: ``model_dump()`` 의 값 하나.
+
+    Returns:
+        DataFrame 칸에 넣을 값. datetime 은 tz 를 지닌 채 그대로 둔다.
+    """
     return value.value if isinstance(value, Enum) else value
 
 
@@ -30,6 +38,16 @@ def to_dataframe(items: Iterable[BaseModel]) -> pandas.DataFrame:
 
     뉴스와 공시를 섞어 넣으면 한쪽에만 있는 열은 비어(NaN) 나온다. ``source`` 같은 열은
     문자열(``"dart"``)로 바꾼다. 엑셀로 열 CSV 는 ``df.to_csv(path, encoding="utf-8-sig")``.
+
+    Args:
+        items: pydantic 모델들(``NewsArticle``·``Disclosure``·``Company`` 등).
+
+    Returns:
+        한 항목이 한 행인 DataFrame. ``LEAD_COLUMNS`` 중 있는 열을 앞에, 나머지는 모델 필드
+        순서. 비었으면 ``EMPTY_COLUMNS`` 열만 있는 빈 DataFrame. 시각 열은 KST tz 를 지닌다.
+
+    Raises:
+        ImportError: pandas 가 설치되지 않았다(``krx-news-client[pandas]`` 안내).
     """
     try:
         import pandas as pd

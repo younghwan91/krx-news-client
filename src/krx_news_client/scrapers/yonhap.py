@@ -55,7 +55,16 @@ class YonhapFeedError(ValueError):
 
 
 def extract_tickers(*texts: str) -> list[str]:
-    """제목·요약에서 ``회사명[005930]`` 형식의 종목코드를 순서대로, 중복 없이 뽑는다."""
+    """제목·요약에서 ``회사명[005930]`` 형식의 종목코드를 순서대로, 중복 없이 뽑는다.
+
+    신규 영숫자 코드(``0193K0``)도 받는다. 네이버 스크레이퍼도 이 함수를 쓴다.
+
+    Args:
+        *texts: 찾을 문자열들. None·빈 문자열은 건너뛴다.
+
+    Returns:
+        처음 나온 순서대로의 6자리 종목코드 목록.
+    """
     seen: dict[str, None] = {}
     for text in texts:
         for code in _TICKER_RE.findall(text or ""):
@@ -64,7 +73,17 @@ def extract_tickers(*texts: str) -> list[str]:
 
 
 def parse_rss_date(text: str | None) -> datetime | None:
-    """RFC 822 ``pubDate``(``Thu, 26 Nov 2026 19:49:41 +0900``)를 KST tz datetime 으로."""
+    """RFC 822 ``pubDate``(``Thu, 26 Nov 2026 19:49:41 +0900``)를 KST tz datetime 으로.
+
+    tz 가 없는 값은 KST 로 보고, 있는 값은 KST 로 바꾼다 -- naive 로 두면 소비자의
+    ``timestamptz`` 컬럼에서 9시간 밀린다.
+
+    Args:
+        text: ``pubDate`` 문자열. None·빈 문자열이면 None.
+
+    Returns:
+        KST tz 가 붙은 datetime. 비었거나 해석할 수 없으면 None.
+    """
     if not text:
         return None
     try:
@@ -81,6 +100,13 @@ class YonhapScraper(BaseScraper):
 
     ``content`` 는 비어 있고(RSS 에 본문이 없다), ``summary`` 는 피드가 준 앞부분
     요약, ``tickers`` 는 제목·요약의 ``[종목코드]`` 표기에서 뽑는다.
+
+    Attributes:
+        source: 항상 ``NewsSource.YONHAP``.
+        base_url: 연합뉴스 사이트 주소.
+        min_delay: 요청 사이 최소 지연(초), 0.5.
+        max_delay: 요청 사이 최대 지연(초), 1.0.
+        default_headers: 정직한 라이브러리 User-Agent(``LIBRARY_USER_AGENT``).
     """
 
     source = NewsSource.YONHAP
@@ -99,6 +125,15 @@ class YonhapScraper(BaseScraper):
             feeds: ``FEEDS`` 의 키(기본 ``("market",)``). 모르는 이름은 ``ValueError``.
             strict: False(기본)면 피드 하나가 실패해도 로그만 남기고 나머지를
                 돌려준다. True 면 첫 실패를 그대로 올린다.
+
+        Returns:
+            id 중복을 뺀 기사들, ``published_at`` 내림차순.
+
+        Raises:
+            ValueError: ``FEEDS`` 에 없는 피드 이름이 있다(요청 전에 막는다).
+            YonhapFeedError: ``strict=True`` 이고 응답이 RSS 2.0 모양이 아니다.
+            httpx.HTTPStatusError: ``strict=True`` 이고 HTTP 오류가 났다.
+            httpx.RequestError: ``strict=True`` 이고 재시도 뒤에도 네트워크 오류가 났다.
         """
         names = list(feeds)
         unknown = [name for name in names if name not in FEEDS]
@@ -118,13 +153,41 @@ class YonhapScraper(BaseScraper):
         return sorted(by_id.values(), key=lambda a: a.published_at, reverse=True)
 
     async def fetch_feed(self, feed: str) -> list[NewsArticle]:
-        """피드 하나. HTTP 오류와 형식 이상(``YonhapFeedError``)은 그대로 올린다."""
+        """피드 하나. HTTP 오류와 형식 이상(``YonhapFeedError``)은 그대로 올린다.
+
+        Args:
+            feed: ``FEEDS`` 의 키(예: ``"market"``).
+
+        Returns:
+            피드에 있는 기사들(피드 순서). 카테고리는 ``FEEDS[feed]``.
+
+        Raises:
+            ValueError: ``FEEDS`` 에 없는 피드 이름.
+            YonhapFeedError: 응답이 XML 이 아니거나 RSS 2.0 모양이 아니다.
+            httpx.HTTPStatusError: HTTP 오류(429·5xx 는 재시도 뒤).
+            httpx.RequestError: 재시도 뒤에도 네트워크 오류가 났다.
+        """
         if feed not in FEEDS:
             raise ValueError(f"unknown Yonhap feed {feed!r}; choose from {sorted(FEEDS)}")
         resp = await self.fetch(RSS_URL.format(feed=feed))
         return self.parse_feed(resp.content, FEEDS[feed])
 
     def parse_feed(self, xml: bytes, category: NewsCategory) -> list[NewsArticle]:
+        """RSS 2.0 바이트를 기사 목록으로. 네트워크 없이 테스트할 때도 쓴다.
+
+        엔티티 확장·네트워크 접근을 끈 파서로 읽는다. 제목·링크·발행 시각이 없는
+        ``<item>`` 은 건너뛴다.
+
+        Args:
+            xml: 피드 응답 본문.
+            category: 기사에 붙일 카테고리.
+
+        Returns:
+            ``<item>`` 순서대로의 기사들.
+
+        Raises:
+            YonhapFeedError: XML 문법 오류이거나 루트가 ``rss/channel`` 이 아니다.
+        """
         try:
             root = etree.fromstring(xml, parser=_XML_PARSER)
         except etree.XMLSyntaxError as e:
@@ -139,6 +202,17 @@ class YonhapScraper(BaseScraper):
         ]
 
     def _parse_item(self, item: etree._Element, category: NewsCategory) -> NewsArticle | None:
+        """RSS ``<item>`` 하나를 ``NewsArticle`` 로.
+
+        ``news_id`` 는 URL 의 ``/view/AKR…`` 부분, ``author`` 는 ``dc:creator``.
+
+        Args:
+            item: ``<item>`` 요소.
+            category: 기사에 붙일 카테고리.
+
+        Returns:
+            기사. 제목·링크(없으면 ``guid``)·발행 시각 중 하나라도 없으면 None.
+        """
         title = (item.findtext("title") or "").strip()
         url = (item.findtext("link") or item.findtext("guid") or "").strip()
         published_at = parse_rss_date(item.findtext("pubDate"))

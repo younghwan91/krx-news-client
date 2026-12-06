@@ -84,10 +84,11 @@ After `pip install krx-news-client` (0.6.0 or later) the same command is `krx-ne
 | Command | What it does | Key |
 |---|---|---|
 | `krx-news` (`news`) | Latest Yonhap section articles. `-t 005930` for one stock, `--json` for JSON. Company names such as `-t 삼성전자` need `DART_API_KEY` | none |
-| `krx-news watch` | Prints only unseen articles (every 60 s) and filings (every 5 min). `Ctrl+C` to stop | filings need `DART_API_KEY` |
+| `krx-news watch` | Prints only unseen articles (every 60 s) and filings (every 5 min). `--json` prints one JSON object per line (JSON Lines) to pipe into `jq` or a bot. `Ctrl+C` to stop | filings need `DART_API_KEY` |
 | `krx-news dart -k 자기주식` | Recent filings by stock, title keyword or market. Correction filings are left out by default | `DART_API_KEY` |
 | `krx-news dart -t 현대자동차 -d 365` | One company's filings for a year; up to 10 years with tickers | `DART_API_KEY` |
-| `krx-news dart -t 삼성전자 -d 365 --csv 삼성전자.csv` | Saves the result as a CSV that opens in Excel as is (`news` too) | `DART_API_KEY` |
+| `krx-news dart -t 삼성전자 --since 2026-01-01` | From that date to today (KST), so you don't have to count days. Can't be combined with `-d`; the same range limits apply | `DART_API_KEY` |
+| `krx-news dart -t 삼성전자 -d 365 --csv 삼성전자.csv` | Saves the result as a CSV that opens in Excel as is (`news` too). Cells starting with `=`, `-` and the like get a leading `'` so Excel does not run them as formulas | `DART_API_KEY` |
 | `krx-news doc 20261126000830` | The filing document for a receipt number, as plain text | `DART_API_KEY` |
 | `krx-news search 삼성전자` | Naver news search, with source links | `NAVER_CLIENT_ID`, `_SECRET` |
 | `krx-news doctor` | Checks keys, network and optional installs; for a missing key it shows where to get it and the command for your OS (PowerShell on Windows). Never prints key values | none |
@@ -288,7 +289,7 @@ src/krx_news_client/
   models/         NewsArticle, Disclosure, DisclosureDocument, Company
   scrapers/       base (HTTP, retries) · dart · yonhap · naver · toss
 tests/            pytest + pytest-httpx mocks (README snippets are run too)
-examples/         basic_usage.py, stock_alert.py
+examples/         basic_usage.py, stock_alert.py, filings_to_csv.py
 scripts/          documentation images (not shipped in the package)
 ```
 
@@ -311,7 +312,8 @@ Module call flows and the external API specs are in [ARCHITECTURE.md](ARCHITECTU
 | [Guide](docs/guide.en.md) | Sync functions and DataFrames, company-name lookup, detailed Yonhap, Naver, DART and Toss usage, design rationale, response fields, architecture |
 | [Architecture](ARCHITECTURE.md) | Module dependencies, call flows, external API, environment and error model specs (Korean) |
 | [Comparison](docs/comparison.en.md) | Scope and code compared with calling OpenDART directly, Naver, pykrx and FinanceDataReader |
-| [Examples](examples/) | Basic usage and stock alert polling examples |
+| [Filing title glossary](docs/glossary.en.md) | Common Korean DART filing title keywords to pass as `keyword` or `-k`, with English meanings, and the correction markers |
+| [Examples](examples/) | Basic usage and stock alert polling examples, plus `filings_to_csv.py`, which saves a year of one company's filings as an Excel-friendly CSV |
 | [Changelog](CHANGELOG.md) | Release history |
 
 ## Works Well With

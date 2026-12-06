@@ -1,4 +1,22 @@
-"""krx-news-client — 한국 주식시장 뉴스/공시 수집 클라이언트 라이브러리."""
+"""krx-news-client — 한국 주식시장 뉴스/공시 수집 클라이언트 라이브러리.
+
+토스증권·연합뉴스 RSS·네이버 검색 API 뉴스와 DART 공시를 ``NewsArticle``·
+``Disclosure`` 로 정규화해 돌려준다. 시각에는 KST tz(``KST``)를 붙인다.
+서버가 아니다 -- 저장·스케줄링은 호출자 몫이고, 폴링 중복 제거는
+``Deduplicator`` 로 한다.
+
+공개 API 는 이 모듈에서 다시 내보내는 이름(``__all__``)이다:
+
+- 쉬운 함수: ``get_news``·``search_news``·``get_disclosures``·
+  ``read_disclosure``·``find_company``·``to_dataframe``(``pandas`` extra).
+- 스크레이퍼: ``TossScraper``·``YonhapScraper``·``NaverNewsScraper``·
+  ``DartScraper``(공통 바탕 ``BaseScraper``).
+- 모델: ``NewsArticle``·``Disclosure``·``DisclosureDocument``·``Company``·
+  ``CompanyDirectory`` 등.
+- 예외: ``DartAPIError``·``DartQuotaExceededError``·``NaverAPIError``·
+  ``NaverKeyMissingError``·``TossBlockedError``·``TossResponseError``·
+  ``YonhapFeedError``.
+"""
 
 from krx_news_client.companies import CompanyDirectory
 from krx_news_client.dedup import Deduplicator

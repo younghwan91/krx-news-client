@@ -27,8 +27,16 @@
 - **`to_dataframe()`와 `krx-news-client[pandas]`.** 뉴스·공시·회사 목록을 pandas DataFrame으로 바꾼다.
   시각 열은 KST tz를 그대로 가지고, 읽기 쉬운 열(`published_at`·`source`·`company`·`ticker`·`title`·`url`)이
   앞에 온다. pandas는 선택 설치이고, 없으면 설치 방법을 담은 `ImportError`를 낸다.
+- **예제 `examples/filings_to_csv.py`.** `python examples/filings_to_csv.py 삼성전자 [--days 365]`가 그 회사의
+  공시를 `get_disclosures` + `to_dataframe`으로 받아 `삼성전자_공시.csv`(`utf-8-sig`, 엑셀에서 한글이 깨지지
+  않음)로 저장하고, 제목에 자주 나온 말 상위 5개와 건수를 찍는다. 키가 없으면 `krx-news doctor`를 안내하고
+  끝낸다. 2026-12-07 실제 DART로 삼성전자 365일치 2,865건을 저장해 확인했다.
 - **CLI `--csv FILE`.** `news`·`dart` 결과를 엑셀에서 바로 열리는 UTF-8 BOM CSV로 저장한다. `search`에는
   넣지 않았다 -- 네이버 검색 API 약관이 결과 저장을 금한다.
+- **`krx-news dart --since YYYY-MM-DD`.** 며칠인지 세는 대신 날짜로 기간을 준다(`--since 2026-01-01`).
+  오늘(KST)까지의 날짜 수로 바꿔 `recent_disclosures(days=...)`에 넘기므로 기간 제한(전 종목 7일, 종목을 주면
+  3660일)은 `-d`와 같다. `-d`와 같이 주면 argparse 오류, 형식이 틀리거나 미래 날짜면 트레이스백 없이 한 줄
+  오류(종료 코드 2)다. 아무것도 주지 않을 때의 기본(`-d 1`, 어제·오늘)은 그대로다.
 - **`krx-news doctor`.** 연합뉴스 RSS 접속, DART 키(오늘 날짜로 한 번 호출), 네이버 키(설정했을 때만 한 번
   호출), pandas·mcp 설치를 한 화면에 보여 준다. 키 값은 찍지 않는다. 빠진 키는 발급처와 OS에 맞는 설정
   명령(Windows는 PowerShell `$env:`·`setx`, 그 밖은 `export`)을 보여 준다. 켜 둔 것이 동작하지 않을 때만
@@ -37,9 +45,20 @@
   블록에 클라이언트별 JSON과 설정 파일 위치를 넣었다. VS Code 예시는 키를 `promptString` 입력으로 받아 파일에
   남기지 않는다. JSON이 깨지거나 명령이 패키지 진입점과 어긋나면 테스트가 실패한다. 2026-12-07 README 명령
   그대로 PyPI 0.6.1 서버에 stdio로 붙어 도구 목록을 받았다.
+- **`krx-news watch --json`.** 새 기사·공시를 한 줄에 JSON 하나(JSON Lines)로 찍는다. 줄마다 `"kind"`가
+  `"news"` 또는 `"disclosure"`이고, 나머지 필드는 `news --json`·`dart --json`과 같다. 시작할 때의 제목 줄은
+  찍지 않아 `jq`·봇이 첫 줄부터 읽는다. `--json`을 주지 않으면 출력은 그대로다.
+- **DART 공시 제목 용어집 `docs/glossary.md`·`docs/glossary.en.md`.** `keyword`·`-k`에 넣을 제목 키워드 46개를
+  영어 뜻·한 줄 설명·실제 제목 예와 함께 정리하고, 정정·첨부 표시와 기본으로 빼는 이유를 적었다. 키워드와 예시
+  제목은 모두 2026-11-30~12-07 전 종목 DART 공시 4,340건에서 실제로 확인했다. DART 제목의 가운뎃점이
+  `ㆍ`(U+318D)라 `·`로 치면 맞지 않는다는 점도 적었다. 한·영 표가 갈라지거나, 키워드가 예시 제목에 없거나,
+  `CORRECTION_MARKERS`가 문서와 달라지면 테스트가 실패한다.
 
 ### Changed
 
+- **모든 함수·클래스에 타입 힌트와 Google 스타일 docstring.** `Args`·`Returns`·`Raises` 를 갖춰 IDE 와
+  `help()` 에서 바로 읽힌다. `async with DartScraper(...) as dart` 의 `dart` 가 이제 `Any` 가 아니라 그
+  스크레이퍼 타입으로 잡힌다(`__aenter__ -> Self`). 동작은 바뀌지 않는다. 쓰지 않던 `naver` 모듈 로거를 지웠다.
 - **README 첫 그림을 지금 받을 수 있는 데이터로 다시 그렸다.** 예전 그림은 차단된 토스 뉴스 499건이 주인공이었다.
   새 그림은 회사명으로 부른 다섯 회사의 90일치 DART 공시와, 그중 한 건을 `read_disclosure`로 읽은 원문
   항목이다. 연합뉴스(재배포·AI 이용 금지)와 네이버(제3자 제공 금지)는 공개 그림에 쓸 수 없어 넣지 않았다.
@@ -50,6 +69,18 @@
 
 ### Fixed
 
+- **`--csv` 수식 주입(#54).** 셀이 `=`·`+`·`-`·`@`·탭·CR 로 시작하면 그대로 써서 엑셀이 수식으로 실행했다
+  (기사 제목·요약은 제3자 콘텐츠다. "-3% 급락" 같은 제목은 `#NAME?` 으로 보였다). 이제 그런 문자열 앞에 `'` 를
+  붙인다(OWASP CSV Injection 권고). bool·숫자·빈 값과 `--json` 출력은 그대로다.
+- **`watch` 가 DART 오류 한 번에 멈추던 문제(#52).** 회사 목록(`corpCode.xml`) 조회 실패·DART 점검·HTTP 오류·
+  하루 한도 초과가 트레이스백으로 명령 전체를 끝내 키 없이도 되는 연합뉴스 폴링까지 멈췄다. 이제 stderr 에 한 줄
+  알리고 다음 `--dart-interval` 에 다시 시도한다. 한도 초과면 그 KST 날짜 동안 공시를 쉬고 뉴스만 계속한다.
+  `watch_once(..., dart_errors=[])` 로 오류를 받아 볼 수 있다(주지 않으면 지금처럼 올린다).
+- **`tickers` 에 문자열 하나를 넘기면 글자 단위로 쪼개지던 문제(#53).** `get_news(tickers="005930")` 는 조용히
+  0건, `get_disclosures("005930")` 은 `'0'` 에 대한 엉뚱한 `ValueError`, `search_news(..., tickers="005930")` 는
+  기사마다 `tickers=['0','0','5','9','3','0']` 이었다. 이제 문자열 하나는 `[값]` 으로 받는다(`ticker_list`).
+  `get_news` 는 `A101000` 을 `101000` 으로 맞추고, 회사명·5자리 숫자처럼 기사에 걸릴 수 없는 값은 요청 전에
+  `ValueError` 로 막는다. `NaverNewsScraper.search_news` 도 6자리 코드가 아닌 `tickers` 를 거부한다.
 - **Windows 에서 import 가 실패하던 문제.** `KST = ZoneInfo("Asia/Seoul")` 는 Windows 에서 `tzdata` 패키지가
   있어야 하는데 의존성에 없었다(선택 설치 pandas 만 끌어왔다). pandas 없이 설치하면 `import krx_news_client`·
   `uvx krx-news-client`·MCP 서버가 `ZoneInfoNotFoundError` 로 멈췄다. Windows 에서만 `tzdata` 를 설치하게

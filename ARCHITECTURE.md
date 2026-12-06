@@ -142,7 +142,7 @@ sequenceDiagram
 ```
 
 - 날짜 범위는 KST 로 계산한다: `bgn_de = 오늘(KST) − days` (queries.py:105-107).
-- `scrape_disclosures` 는 폴링용 관용 경로라 `DartAPIError` 를 로그로 남기고 그때까지 모은 것을 돌려준다 (dart.py:420-426). 한도 소진(`DartQuotaExceededError`)만 올린다. 이 때문에 생기는 "조용한 0건" 위험은 AUDIT_MASTER.md 에서 다룬다.
+- `recent_disclosures` 는 기본이 엄격(`strict=True`)이라 DART 오류·HTTP 오류를 그대로 올린다. `scrape_disclosures(strict=True)` 를 거친다(#44). `scrape_disclosures` 의 기본값은 폴링용 관용이다. 한도 소진(`DartQuotaExceededError`)이 아닌 오류는 로그로 남기고, 그때까지 모은 것을 돌려준다. `krx-news watch` 만 `strict=False` 로 부른다.
 
 ### 5.2 나머지 진입점
 

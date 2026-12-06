@@ -6,12 +6,13 @@ import io
 import json
 import re
 import zipfile
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from krx_news_client import DartScraper, Deduplicator, YonhapScraper
-from krx_news_client.cli import main, watch_once
+from krx_news_client import KST, DartScraper, Deduplicator, YonhapScraper
+from krx_news_client.cli import ARTICLE_FIELDS, DISCLOSURE_FIELDS, main, watch_once
 from krx_news_client.queries import disclosure_text, recent_disclosures, stock_code
 from krx_news_client.scrapers.base import BaseScraper
 from tests.conftest import CORP_CODE_URL, corp_code_zip
@@ -170,6 +171,64 @@ def test_cli_dart_json(sources):
     }]
 
 
+def _kst_today():
+    return datetime.now(tz=KST).date()
+
+
+@pytest.mark.parametrize("argv, back", [([], 1), (["-d", "0"], 0), (["-d", "3"], 3)])
+def test_cli_dart_days_default_unchanged(sources, argv, back):
+    assert _run(["dart", *argv])[0] == 0
+    params = sources.get_requests(url=LIST_URL)[-1].url.params
+    assert params["bgn_de"] == (_kst_today() - timedelta(days=back)).strftime("%Y%m%d")
+
+
+def test_cli_dart_since_sets_start_date(sources):
+    since = _kst_today() - timedelta(days=200)
+    code, out = _run(["dart", "-t", "005930", "--since", since.isoformat(), "--json"])
+    assert code == 0 and [r["ticker"] for r in json.loads(out)] == ["005930"]
+    params = sources.get_requests(url=LIST_URL)[-1].url.params
+    assert params["bgn_de"] == since.strftime("%Y%m%d")
+    assert params["corp_code"] == "00126380"  # 종목을 주면 회사별 검색이라 7일을 넘어도 된다
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--since", "2026-01-01", "--days", "3"],
+        ["-d", "1", "--since", "2026-01-01"],  # 기본값과 같은 값도 충돌이다(Python 3.11 argparse)
+    ],
+)
+def test_cli_dart_since_and_days_conflict(sources, argv, capsys):
+    with pytest.raises(SystemExit) as e:
+        main(["dart", "-t", "005930", *argv], out=io.StringIO())
+    assert e.value.code == 2
+    assert "not allowed with" in capsys.readouterr().err
+    assert not sources.get_requests()
+
+
+@pytest.mark.parametrize("since", ["2026/01/01", "2026-13-01", "20260101", "yesterday", ""])
+def test_cli_dart_bad_since_is_one_line_error(sources, since, capsys):
+    assert main(["dart", "-t", "005930", "--since", since], out=io.StringIO()) == 2
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and "--since must be a date like 2026-01-01" in err
+    assert not sources.get_requests()
+
+
+def test_cli_dart_future_since_is_one_line_error(sources, capsys):
+    tomorrow = _kst_today() + timedelta(days=1)
+    assert main(["dart", "-t", "005930", "--since", tomorrow.isoformat()], out=io.StringIO()) == 2
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and "in the future" in err
+    assert not sources.get_requests()
+
+
+def test_cli_dart_since_keeps_whole_market_cap(sources, capsys):
+    since = _kst_today() - timedelta(days=30)
+    assert main(["dart", "--since", since.isoformat()], out=io.StringIO()) == 2
+    assert "between 0 and 7" in capsys.readouterr().err  # 전 종목은 여전히 최대 7일
+    assert not sources.get_requests(url=LIST_URL)
+
+
 def test_cli_dart_collapses_title_whitespace(sources):
     _, out = _run(["dart", "--corrections", "--ticker", "101000"])
     assert "주요사항보고서(유상증자결정) (정정)" in out
@@ -206,6 +265,21 @@ def test_cli_watch_once_shows_news_and_disclosures(sources):
     assert code == 0
     assert "KS인더스트리" in out and "자기주식취득결정" in out
     assert "[기재정정]" not in out
+
+
+def test_cli_watch_once_json_lines(sources):
+    code, out = _run(["watch", "--once", "--json", "--ticker", "005930", "101000"])
+    assert code == 0
+    rows = [json.loads(line) for line in out.splitlines()]  # 제목 줄 없이 모든 줄이 JSON
+    news = [r for r in rows if r["kind"] == "news"]
+    disclosures = [r for r in rows if r["kind"] == "disclosure"]
+    assert len(news) + len(disclosures) == len(rows)
+    assert any("KS인더스트리" in r["title"] for r in news)
+    assert set(news[0]) == {"kind", *ARTICLE_FIELDS}
+    # [기재정정] 000001 은 빠지고, 오래된 것부터
+    assert [r["rcept_no"] for r in disclosures] == ["20261126000003", "20261126000004"]
+    assert set(disclosures[0]) == {"kind", *DISCLOSURE_FIELDS}
+    assert "자기주식취득결정" in out  # ensure_ascii=False: 한글을 \uXXXX 로 바꾸지 않는다
 
 
 @pytest.mark.parametrize("argv", [["watch", "-i", "5"], ["watch", "--dart-interval", "10"]])
