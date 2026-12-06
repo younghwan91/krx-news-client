@@ -88,7 +88,7 @@ uvx krx-news-client watch -t 005930 000660  # 관심 종목의 새 기사·공�
 | `krx-news dart -k 자기주식` | 최근 공시를 종목·제목 키워드·시장으로 거릅니다. 정정 공시는 기본으로 뺍니다 | `DART_API_KEY` |
 | `krx-news dart -t 현대자동차 -d 365` | 한 종목의 1년치 공시. 종목을 주면 최대 10년까지 봅니다 | `DART_API_KEY` |
 | `krx-news dart -t 삼성전자 --since 2026-01-01` | 며칠인지 세는 대신 그 날짜부터 오늘(KST)까지 봅니다. `-d`와 같이 쓸 수 없고 기간 제한은 `-d`와 같습니다 | `DART_API_KEY` |
-| `krx-news dart -t 삼성전자 -d 365 --csv 삼성전자.csv` | 결과를 엑셀에서 바로 열리는 CSV로 저장합니다(`news`도 됩니다) | `DART_API_KEY` |
+| `krx-news dart -t 삼성전자 -d 365 --csv 삼성전자.csv` | 결과를 엑셀에서 바로 열리는 CSV로 저장합니다(`news`도 됩니다). `=`·`-` 등으로 시작하는 칸은 수식으로 실행되지 않게 앞에 `'`를 붙입니다 | `DART_API_KEY` |
 | `krx-news doc 20261126000830` | 접수번호의 공시 원문을 태그 걷어낸 텍스트로 | `DART_API_KEY` |
 | `krx-news search 삼성전자` | 네이버 뉴스 검색, 원문 링크와 함께 | `NAVER_CLIENT_ID`·`_SECRET` |
 | `krx-news doctor` | 키·네트워크·선택 설치를 점검하고, 빠진 키는 발급처와 OS에 맞는 설정 명령(Windows는 PowerShell)을 보여 줍니다. 키 값은 찍지 않습니다 | 없음 |

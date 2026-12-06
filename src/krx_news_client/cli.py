@@ -249,12 +249,37 @@ def _watch_json(x: NewsArticle | Disclosure) -> str:
     return json.dumps(row, ensure_ascii=False)
 
 
+#: 엑셀·구글 시트가 수식으로 읽는 첫 글자(OWASP "CSV Injection").
+CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _csv_cell(value: Any) -> Any:
+    """CSV 한 칸 값. 리스트는 공백으로 잇고, 수식으로 읽힐 문자열 앞에는 ``'`` 를 붙인다.
+
+    기사 제목·요약은 제3자 콘텐츠라 ``=HYPERLINK(...)`` 같은 값이 그대로 들어가면
+    엑셀이 열 때 수식으로 실행한다. ``-3% 급락`` 같은 제목도 ``#NAME?`` 으로 보인다.
+    문자열만 바꾸고 bool·숫자·빈 값은 그대로 둔다.
+
+    Args:
+        value: 행의 값.
+
+    Returns:
+        CSV 에 쓸 값.
+    """
+    if isinstance(value, list):
+        value = " ".join(value)
+    if isinstance(value, str) and value.startswith(CSV_FORMULA_PREFIXES):
+        return "'" + value
+    return value
+
+
 def _write_csv(
     rows: list[dict[str, Any]], fields: Sequence[str], path: str, out: TextIO
 ) -> None:
     """엑셀에서 바로 열리게 UTF-8 BOM 으로 쓴다(BOM 이 없으면 한글 엑셀이 cp949 로 읽어 깨진다).
 
-    리스트 값(``tickers``)은 공백으로 이어 한 칸에 넣는다. 다 쓰면 몇 건을
+    리스트 값(``tickers``)은 공백으로 이어 한 칸에 넣고, ``= + - @`` 등으로 시작하는
+    문자열은 수식으로 실행되지 않게 ``'`` 를 붙인다(``_csv_cell``). 다 쓰면 몇 건을
     어디에 저장했는지 ``out`` 에 한 줄 알린다.
 
     Args:
@@ -270,9 +295,7 @@ def _write_csv(
         writer = csv.DictWriter(f, fieldnames=list(fields))
         writer.writeheader()
         for row in rows:
-            writer.writerow(
-                {k: " ".join(v) if isinstance(v, list) else v for k, v in row.items()}
-            )
+            writer.writerow({k: _csv_cell(v) for k, v in row.items()})
     print(f"{len(rows)}건을 {path} 에 저장했습니다.", file=out)
 
 
