@@ -267,15 +267,15 @@ class NaverNewsScraper(BaseScraper):
         """
         if not 1 <= limit <= MAX_START + MAX_DISPLAY - 1:
             raise ValueError(f"limit must be 1..{MAX_START + MAX_DISPLAY - 1} (got {limit})")
-        codes = [normalize_stock_code(t) for t in ticker_list(tickers)]
+        codes = [normalize_stock_code(t).upper() for t in ticker_list(tickers)]
         bad = [t for t in codes if not is_stock_code(t)]
         if bad:  # 이름은 기사에 붙일 수 없다 -- 조용히 틀린 tickers 를 만들지 않는다
             raise ValueError(f"tickers must be 6-character KRX codes like 005930, got {bad}")
         since_at = _since_to_datetime(since)
         by_id: dict[str, NewsArticle] = {}
-        start = 1
-        while len(by_id) < limit and start <= MAX_START:
-            display = min(MAX_DISPLAY, limit - len(by_id))
+        start, overlap = 1, 0  # overlap: 마지막 페이지를 start=1000 으로 당겨 겹친 건수
+        while len(by_id) < limit:
+            display = min(MAX_DISPLAY, limit - len(by_id) + overlap)
             payload = await self.search_news_page(query, display=display, start=start, sort=sort)
             items = payload["items"]
             parsed = [
@@ -293,7 +293,12 @@ class NaverNewsScraper(BaseScraper):
                 and max(a.published_at for a in parsed) < since_at
             ):
                 break
-            start += display
+            if start >= MAX_START:
+                break
+            # start 는 1000 까지다. 1001 이 되면 1000 으로 당겨 1000~1099 를 받는다(겹친 1건은
+            # id 로 걸러진다) -- 그래야 limit 상한 1099 까지 실제로 닿는다.
+            overlap = max(0, start + display - MAX_START)
+            start = min(start + display, MAX_START)
         articles = list(by_id.values())[:limit]
         if sort == "date":
             articles.sort(key=lambda a: a.published_at, reverse=True)

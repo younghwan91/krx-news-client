@@ -359,11 +359,13 @@ class TossScraper(BaseScraper):
             category: 붙일 분류.
 
         Returns:
-            기사. ``newsId`` 나 ``title`` 이 없으면 None.
+            기사. ``newsId``·``title``·읽을 수 있는 ``createdAt`` 중 하나라도 없으면 None
+            (종목별 경로와 같다 -- 시각을 수집 시각으로 채우면 백테스트 입력이 틀린다).
         """
         news_id = item.get("newsId")
         title = item.get("title")
-        if not news_id or not title:
+        published_at = self._parse_date(item.get("createdAt"))
+        if not news_id or not title or published_at is None:
             return None
 
         return self._make_article(
@@ -374,7 +376,7 @@ class TossScraper(BaseScraper):
             summary=item.get("summary", ""),
             tickers=self._extract_tickers(item),
             author=item.get("source", ""),
-            published_at=self._parse_date(item.get("createdAt")),
+            published_at=published_at,
             news_id=news_id,
             news_type=item.get("newsType") or "",
             nation=item.get("nation") or "",
