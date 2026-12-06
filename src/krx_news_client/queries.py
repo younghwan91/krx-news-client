@@ -35,7 +35,17 @@ MARKETS = {"kospi": "Y", "kosdaq": "K", "konex": "N", "etc": "E"}
 
 
 def stock_code(code: str) -> str:
-    """``005930``·``A005930`` → ``005930``. 그 밖의 형식은 ``ValueError``(조용한 0건 방지)."""
+    """``005930``·``A005930`` → ``005930``. 그 밖의 형식은 ``ValueError``(조용한 0건 방지).
+
+    Args:
+        code: 종목코드(``A`` 접두 허용).
+
+    Returns:
+        정규화한 6자리 영숫자 종목코드.
+
+    Raises:
+        ValueError: 정규화한 값이 6자리 영숫자가 아니다.
+    """
     normalized = normalize_stock_code(code)
     if not (len(normalized) == 6 and normalized.isalnum()):
         raise ValueError(f"ticker must be a 6-character KRX code like 005930, got {code!r}")
@@ -43,6 +53,17 @@ def stock_code(code: str) -> str:
 
 
 def _market_code(market: str | None) -> str | None:
+    """시장 이름(``kospi`` 등) 또는 DART 코드(Y·K·N·E)를 DART ``corp_cls`` 로.
+
+    Args:
+        market: ``MARKETS`` 의 키(대소문자 무시) 또는 그 값. 비면 전체 시장.
+
+    Returns:
+        DART 법인구분 코드. ``market`` 이 비었으면 None.
+
+    Raises:
+        ValueError: 모르는 시장.
+    """
     if not market:
         return None
     code = MARKETS.get(market.lower(), market.upper())
@@ -56,6 +77,19 @@ async def ticker_codes(values: Sequence[str], dart: DartScraper | None) -> list[
 
     이름이 하나라도 있으면 DART 회사 목록이 필요하다(``dart`` 가 None 이면 ``ValueError``).
     코드만이면 요청하지 않는다.
+
+    Args:
+        values: 종목코드(``005930``·``A005930``) 또는 DART 정식 회사명.
+        dart: 이름을 풀 때 회사 목록을 받을 스크레이퍼. 코드만 줄 때는 None 이어도 된다.
+
+    Returns:
+        6자리 종목코드 목록(입력 순서, 중복 제거).
+
+    Raises:
+        ValueError: 형식이 틀린 값, 이름이 있는데 ``dart`` 가 None, 또는 이름을 하나로
+            풀 수 없다(``CompanyDirectory.resolve``).
+        DartAPIError: 회사 목록을 받다가 DART 가 오류를 줬다.
+        DartQuotaExceededError: 회사 목록을 받다가 모든 키의 일한도가 찼다.
     """
     checked = [check_ticker(v) for v in values]
     if all(looks_like_code(v) for v in checked):
@@ -80,6 +114,7 @@ async def recent_disclosures(
     """최근 ``days`` 일(오늘 포함, KST) 공시를 걸러 최신 접수 순으로.
 
     Args:
+        dart: 요청에 쓸 DART 스크레이퍼(키 포함).
         tickers: 6자리 종목코드나 DART 회사명(``"삼성전자"``). 비우면 전 종목.
             ``MAX_TICKERS_PER_COMPANY_SEARCH``(10)개까지는 회사별로 검색해 호출이 적고
             기간을 ``MAX_COMPANY_DAYS``(약 10년)까지 늘릴 수 있다.
@@ -92,7 +127,20 @@ async def recent_disclosures(
         limit: 돌려줄 최대 건수. None 이면 전부.
         strict: True(기본)면 DART 오류(``DartAPIError``·HTTP 오류)를 그대로 올린다 -- 키
             오류·점검 중을 "공시 없음"으로 돌려주지 않는다. 폴링 루프(``krx-news watch``)만
-            False 로 불러 한 바퀴의 실패를 로그로 넘긴다.
+            False 로 불러 한 바퀴의 실패를 로그로 넘긴다. 이 값은
+            ``DartScraper.scrape_disclosures`` 에 그대로 넘어간다(회사 목록 조회에는 쓰이지
+            않는다).
+
+    Returns:
+        조건에 맞는 공시, 접수번호(``rcept_no``) 내림차순. 최대 ``limit`` 건.
+
+    Raises:
+        ValueError: 형식이 틀린 종목·모르는 시장, ``days`` 가 범위 밖, ``limit`` 이 1 미만,
+            이름을 하나로 풀 수 없다(모두 요청 전 또는 회사 목록 조회 중에).
+        DartAPIError: ``strict=True`` 이고 DART 가 오류를 줬다. 회사 목록 조회 중의
+            오류는 ``strict`` 와 상관없이 올라온다.
+        DartQuotaExceededError: 모든 키의 일한도가 찼다(``strict`` 와 상관없이).
+        httpx.HTTPStatusError: ``strict=True`` 이고 HTTP 오류가 났다.
     """
     checked = [check_ticker(t) for t in tickers or []]  # 오타는 요청 전에
     per_company = 0 < len(checked) <= MAX_TICKERS_PER_COMPANY_SEARCH
@@ -142,6 +190,20 @@ async def disclosure_text(dart: DartScraper, rcept_no: str, *, max_chars: int = 
     """접수번호의 원문 파일들을 태그 걷어낸 텍스트 하나로, ``max_chars`` 에서 자른다.
 
     없는 접수번호면 ``ValueError`` -- 빈 문자열을 "본문 없음"으로 오해하지 않게 한다.
+
+    Args:
+        dart: 요청에 쓸 DART 스크레이퍼(키 포함).
+        rcept_no: 14자리 DART 접수번호.
+        max_chars: 돌려줄 최대 글자 수(1 이상). 넘으면 자르고 생략 안내를 붙인다.
+
+    Returns:
+        파일마다 ``## 파일명`` 머리를 단 텍스트를 빈 줄로 이은 문자열.
+
+    Raises:
+        ValueError: ``rcept_no`` 가 14자리 숫자가 아니거나, ``max_chars`` 가 1 미만이거나,
+            DART 에 그 접수번호의 원문이 없다.
+        DartAPIError: DART 가 오류를 줬다.
+        DartQuotaExceededError: 모든 키의 일한도가 찼다.
     """
     if not (rcept_no.isdigit() and len(rcept_no) == 14):
         raise ValueError(f"rcept_no must be 14 digits, got {rcept_no!r}")
@@ -158,7 +220,15 @@ async def disclosure_text(dart: DartScraper, rcept_no: str, *, max_chars: int = 
 
 
 def disclosure_row(d: Disclosure) -> dict[str, str | bool]:
-    """에이전트·JSON 출력용 납작한 dict. 날짜는 접수일(KST)."""
+    """에이전트·JSON 출력용 납작한 dict. 날짜는 접수일(KST).
+
+    Args:
+        d: 바꿀 공시.
+
+    Returns:
+        ``rcept_no``·``date``(``YYYY-MM-DD``)·``company``·``ticker``·``title``(공백 접음)·
+        ``market``·``is_correction``·``url`` 키를 가진 dict.
+    """
     return {
         "rcept_no": d.rcept_no,
         "date": d.published_at.date().isoformat(),

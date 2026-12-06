@@ -34,11 +34,26 @@ def clear_cache() -> None:
 
 
 def _key(name: str) -> str:
+    """이름 비교용 키. 공백을 모두 빼고 ``casefold`` 한다(띄어쓰기·대소문자 무시).
+
+    Args:
+        name: 회사명.
+
+    Returns:
+        비교용 문자열.
+    """
     return "".join(name.split()).casefold()
 
 
 def looks_like_code(value: str) -> bool:
-    """6자리 종목코드 꼴인가(``005930``·``A005930``·``0068Y0``). 숫자로 시작해야 한다."""
+    """6자리 종목코드 꼴인가(``005930``·``A005930``·``0068Y0``). 숫자로 시작해야 한다.
+
+    Args:
+        value: 검사할 값(``A`` 접두 허용).
+
+    Returns:
+        정규화한 값이 숫자로 시작하는 ASCII 영숫자 6자리면 True.
+    """
     code = normalize_stock_code(value)
     return len(code) == 6 and code.isascii() and code.isalnum() and code[0].isdigit()
 
@@ -47,6 +62,15 @@ def check_ticker(value: str) -> str:
     """종목코드면 6자리로, 이름이면 다듬어서 돌려준다. 숫자만인데 6자리가 아니면 ``ValueError``.
 
     이름 풀이(회사 목록 다운로드) 전에 오타를 잡아 헛호출을 막는다.
+
+    Args:
+        value: 종목코드(``005930``·``A005930``) 또는 회사명.
+
+    Returns:
+        코드면 6자리로 정규화한 값, 이름이면 앞뒤 공백을 자른 값.
+
+    Raises:
+        ValueError: 비었거나, 숫자만인데 종목코드 꼴이 아니다.
     """
     text = str(value or "").strip()
     if looks_like_code(text):
@@ -60,9 +84,18 @@ def check_ticker(value: str) -> str:
 
 
 class CompanyDirectory:
-    """상장사 목록에서 종목코드·회사명으로 찾는다."""
+    """상장사 목록에서 종목코드·회사명으로 찾는다.
+
+    Attributes:
+        companies: 받은 상장사 전체(받은 순서).
+    """
 
     def __init__(self, companies: Iterable[Company]) -> None:
+        """종목코드·이름 색인을 만든다.
+
+        Args:
+            companies: 상장사들(보통 ``DartScraper.fetch_companies`` 결과).
+        """
         self.companies = list(companies)
         self._by_code = {c.stock_code: c for c in self.companies}
         self._by_name: dict[str, list[Company]] = defaultdict(list)
@@ -71,16 +104,39 @@ class CompanyDirectory:
 
     @classmethod
     def from_corp_code_xml(cls, content: bytes) -> CompanyDirectory:
-        """``corpCode.xml`` zip(또는 압축을 푼 XML) 바이트에서 만든다. 테스트·오프라인용."""
+        """``corpCode.xml`` zip(또는 압축을 푼 XML) 바이트에서 만든다. 테스트·오프라인용.
+
+        Args:
+            content: ``corpCode.xml`` zip 또는 XML 바이트.
+
+        Returns:
+            종목코드가 있는 회사(상장사)만 담은 ``CompanyDirectory``.
+        """
         return cls(parse_corp_code_xml(content))
 
     def __len__(self) -> int:
+        """상장사 수.
+
+        Returns:
+            ``companies`` 의 길이.
+        """
         return len(self.companies)
 
     def resolve(self, query: str) -> Company:
         """종목코드(``005930``) 또는 DART 회사명(``삼성전자``)으로 상장사 하나를 찾는다.
 
         못 찾거나 하나로 정할 수 없으면 ``ValueError`` (메시지에 후보를 적는다).
+        같은 이름이 여럿이면 DART 변경일(``modify_date``)이 가장 최근인 곳을 고른다.
+
+        Args:
+            query: 종목코드(``A`` 접두 허용) 또는 DART 정식 회사명(띄어쓰기·대소문자 무시).
+
+        Returns:
+            찾은 상장사.
+
+        Raises:
+            ValueError: 형식이 틀렸다, 목록에 없는 코드(ETF·ETN 등), 없는 이름(가까운
+                이름 제안), 또는 같은 이름의 회사가 변경일까지 같아 하나로 정할 수 없다.
         """
         text = check_ticker(query)
         if looks_like_code(text):
@@ -101,6 +157,17 @@ class CompanyDirectory:
         return ranked[0]
 
     def _suggest(self, text: str) -> str:
+        """오류 메시지 끝에 붙일 가까운 이름 제안(최대 5개).
+
+        ``difflib`` 유사도 0.6 이상을 먼저, 모자라면 이름에 ``text`` 를 품은 회사를 채운다.
+
+        Args:
+            text: 못 찾은 회사명.
+
+        Returns:
+            앞에 공백이 붙은 안내 문장. 후보가 있으면 ``" Did you mean: …?"``, 없으면
+            정식 이름이나 6자리 코드를 쓰라는 말.
+        """
         key = _key(text)
         names = {_key(c.name): c for c in self.companies}
         close = difflib.get_close_matches(key, names, n=5, cutoff=0.6)
@@ -112,7 +179,20 @@ class CompanyDirectory:
 
 
 async def load_companies(dart: DartScraper) -> CompanyDirectory:
-    """DART 회사 목록. 처음 한 번 받아 ``CACHE_SECONDS`` 동안 메모리에서 다시 쓴다."""
+    """DART 회사 목록. 처음 한 번 받아 ``CACHE_SECONDS`` 동안 메모리에서 다시 쓴다.
+
+    캐시는 프로세스 전역이라 다른 ``dart`` 객체로 불러도 같은 목록을 돌려준다.
+
+    Args:
+        dart: 캐시가 비었거나 만료됐을 때 목록을 받을 스크레이퍼.
+
+    Returns:
+        상장사 목록.
+
+    Raises:
+        DartAPIError: DART 가 오류를 줬다.
+        DartQuotaExceededError: 모든 키의 일한도가 찼다.
+    """
     cached = _cache.get("directory")
     if cached is not None and time.monotonic() - cached[0] < CACHE_SECONDS:
         return cached[1]

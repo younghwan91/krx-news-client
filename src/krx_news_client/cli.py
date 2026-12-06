@@ -23,7 +23,7 @@ import json
 import os
 import sys
 from collections.abc import Sequence
-from typing import TextIO
+from typing import Any, TextIO
 
 import httpx
 
@@ -51,6 +51,14 @@ MIN_DART_INTERVAL = 120
 
 
 def _dart_key_help() -> str:
+    """DART 키가 없을 때 보여 줄 안내 문구를 만든다.
+
+    발급 주소, 사용자의 OS 에 맞는 키 설정 명령, ``krx-news doctor`` 로
+    확인하라는 말을 담는다.
+
+    Returns:
+        여러 줄짜리 안내 문자열.
+    """
     return (
         f"DART_API_KEY 가 없습니다. 발급: {DART_SIGNUP}\n"
         f"{key_setup_hint(['DART_API_KEY'])}\n"
@@ -59,6 +67,14 @@ def _dart_key_help() -> str:
 
 
 def _version() -> str:
+    """설치된 ``krx-news-client`` 패키지 버전.
+
+    ``doctor``·MCP 서버도 이 함수를 lazy import 해서 쓴다.
+
+    Returns:
+        패키지 메타데이터의 버전 문자열. 설치하지 않고 소스 트리에서
+        바로 돌리면 ``"0+unknown"``.
+    """
     from importlib.metadata import PackageNotFoundError, version
 
     try:
@@ -68,34 +84,105 @@ def _version() -> str:
 
 
 class _Style:
-    """터미널일 때만 색을 입힌다. ``NO_COLOR`` 를 따른다(https://no-color.org)."""
+    """터미널일 때만 색을 입힌다. ``NO_COLOR`` 를 따른다(https://no-color.org).
+
+    Attributes:
+        on: 색을 입힐지. 스트림이 터미널이고 ``NO_COLOR`` 가 비었을 때만 참.
+    """
 
     def __init__(self, stream: TextIO) -> None:
+        """출력 스트림을 보고 색을 켤지 정한다.
+
+        Args:
+            stream: 출력할 스트림. ``isatty()`` 가 참이어야 색을 입힌다.
+        """
         self.on = stream.isatty() and not os.environ.get("NO_COLOR")
 
     def _wrap(self, code: str, text: str) -> str:
+        """``text`` 를 ANSI SGR ``code`` 로 감싼다. 색이 꺼져 있으면 그대로.
+
+        Args:
+            code: ANSI SGR 코드(예: ``"2"`` 흐리게, ``"36"`` 청록).
+            text: 감쌀 글.
+
+        Returns:
+            색 코드로 감싼 글, 또는 ``text`` 그대로.
+        """
         return f"\033[{code}m{text}\033[0m" if self.on else text
 
     def dim(self, text: str) -> str:
+        """흐리게(시각·URL·안내 문구).
+
+        Args:
+            text: 꾸밀 글.
+
+        Returns:
+            흐리게 감싼 글. 색이 꺼져 있으면 그대로.
+        """
         return self._wrap("2", text)
 
     def bold(self, text: str) -> str:
+        """굵게(회사명·``watch`` 머리줄).
+
+        Args:
+            text: 꾸밀 글.
+
+        Returns:
+            굵게 감싼 글. 색이 꺼져 있으면 그대로.
+        """
         return self._wrap("1", text)
 
     def accent(self, text: str) -> str:
+        """청록(종목코드).
+
+        Args:
+            text: 꾸밀 글.
+
+        Returns:
+            청록으로 감싼 글. 색이 꺼져 있으면 그대로.
+        """
         return self._wrap("36", text)
 
     def warn(self, text: str) -> str:
+        """노랑(``[정정]`` 표시).
+
+        Args:
+            text: 꾸밀 글.
+
+        Returns:
+            노랑으로 감싼 글. 색이 꺼져 있으면 그대로.
+        """
         return self._wrap("33", text)
 
 
 def _article_line(a: NewsArticle, style: _Style) -> str:
+    """기사 한 건을 두 줄로: KST 시각·종목코드·제목, 그 아래 URL.
+
+    Args:
+        a: 보여 줄 기사.
+        style: 색 설정.
+
+    Returns:
+        줄바꿈이 든 두 줄짜리 문자열.
+    """
     when = a.published_at.astimezone(KST).strftime("%m-%d %H:%M")
     tickers = style.accent(" ".join(a.tickers)) + " " if a.tickers else ""
     return f"{style.dim(when)}  {tickers}{a.title}\n             {style.dim(a.url)}"
 
 
 def _disclosure_line(d: Disclosure, style: _Style) -> str:
+    """공시 한 건을 두 줄로: 접수일·종목코드·회사명·제목, 그 아래 URL.
+
+    종목코드가 없으면 ``------``, 정정 공시는 ``[정정]`` 을 앞에 붙인다.
+    제목 안의 긴 공백 덩어리는 한 칸으로 접는다.
+
+    Args:
+        d: 보여 줄 공시.
+        style: 색 설정.
+
+    Returns:
+        줄바꿈이 든 두 줄짜리 문자열.
+    """
     tag = style.warn("[정정] ") if d.is_correction else ""
     code = style.accent(d.ticker or "------")
     return (
@@ -115,17 +202,40 @@ DISCLOSURE_FIELDS = ("rcept_no", "date", "company", "ticker", "title", "market",
                      "is_correction", "url")
 
 
-def _article_json(a: NewsArticle) -> dict:
+def _article_json(a: NewsArticle) -> dict[str, Any]:
+    """``--json``·``--csv`` 에 쓸 기사 dict(``ARTICLE_FIELDS`` 열만).
+
+    Args:
+        a: 기사.
+
+    Returns:
+        ``model_dump(mode="json")`` 결과. 시각은 ISO 문자열,
+        ``tickers`` 는 리스트.
+    """
     return a.model_dump(mode="json", include=set(ARTICLE_FIELDS))
 
 
-def _emit_json(rows: list[dict], out: TextIO) -> None:
+def _emit_json(rows: list[dict[str, Any]], out: TextIO) -> None:
+    """``rows`` 를 들여쓴 JSON 배열로 쓴다(한글은 이스케이프하지 않는다).
+
+    Args:
+        rows: 쓸 행들.
+        out: 출력 스트림.
+    """
     json.dump(rows, out, ensure_ascii=False, indent=2)
     out.write("\n")
 
 
 def _watch_json(x: NewsArticle | Disclosure) -> str:
-    """``watch --json`` 의 한 줄(JSON Lines). ``kind`` 로 기사·공시를 가른다."""
+    """``watch --json`` 의 한 줄(JSON Lines)을 만든다. ``kind`` 로 기사·공시를 가른다.
+
+    Args:
+        x: 출력할 기사 또는 공시.
+
+    Returns:
+        ``kind`` 가 ``"news"`` 또는 ``"disclosure"`` 인 JSON 한 줄(줄바꿈 없음).
+    """
+    row: dict[str, Any]
     if isinstance(x, Disclosure):
         row = {"kind": "disclosure", **disclosure_row(x)}
     else:
@@ -133,8 +243,23 @@ def _watch_json(x: NewsArticle | Disclosure) -> str:
     return json.dumps(row, ensure_ascii=False)
 
 
-def _write_csv(rows: list[dict], fields: Sequence[str], path: str, out: TextIO) -> None:
-    """엑셀에서 바로 열리게 UTF-8 BOM 으로 쓴다(BOM 이 없으면 한글 엑셀이 cp949 로 읽어 깨진다)."""
+def _write_csv(
+    rows: list[dict[str, Any]], fields: Sequence[str], path: str, out: TextIO
+) -> None:
+    """엑셀에서 바로 열리게 UTF-8 BOM 으로 쓴다(BOM 이 없으면 한글 엑셀이 cp949 로 읽어 깨진다).
+
+    리스트 값(``tickers``)은 공백으로 이어 한 칸에 넣는다. 다 쓰면 몇 건을
+    어디에 저장했는지 ``out`` 에 한 줄 알린다.
+
+    Args:
+        rows: 쓸 행들.
+        fields: 열 이름. 이 순서로 쓴다.
+        path: 저장할 파일 경로. 이미 있으면 덮어쓴다.
+        out: 저장 결과 안내를 쓸 스트림.
+
+    Raises:
+        OSError: 파일을 열거나 쓸 수 없을 때.
+    """
     with open(path, "w", encoding="utf-8-sig", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(fields))
         writer.writeheader()
@@ -146,6 +271,15 @@ def _write_csv(rows: list[dict], fields: Sequence[str], path: str, out: TextIO) 
 
 
 def _dart_from_env() -> DartScraper:
+    """환경변수(``DART_API_KEY`` 등)의 키로 DART 스크레이퍼를 만든다.
+
+    Returns:
+        ``DartScraper.from_env()`` 로 만든 스크레이퍼.
+
+    Raises:
+        SystemExit: 키가 없을 때. 발급·설정 안내(``_dart_key_help``)를
+            메시지로 담아 트레이스백 없이 끝낸다.
+    """
     try:
         return DartScraper.from_env()
     except ValueError as e:
@@ -153,7 +287,18 @@ def _dart_from_env() -> DartScraper:
 
 
 async def _codes(values: Sequence[str]) -> list[str]:
-    """``-t`` 값(종목코드·회사명) → 6자리 코드. 이름은 DART 회사 목록으로 푼다(키 있을 때)."""
+    """``-t`` 값(종목코드·회사명) → 6자리 코드. 이름은 DART 회사 목록으로 푼다(키 있을 때).
+
+    Args:
+        values: ``-t`` 로 받은 종목코드·회사명. 비면 요청 없이 빈 리스트.
+
+    Returns:
+        6자리 종목코드(입력 순서, 중복 제거).
+
+    Raises:
+        ValueError: 형식이 틀린 값, DART 키 없이 준 회사명, 찾을 수 없는
+            회사명(``ticker_codes``).
+    """
     if not values:
         return []
     dart = DartScraper.from_env() if os.environ.get("DART_API_KEY") else None
@@ -165,6 +310,24 @@ async def _codes(values: Sequence[str]) -> list[str]:
 
 
 async def _cmd_news(args: argparse.Namespace, out: TextIO) -> int:
+    """``krx-news news``(기본 명령): 연합뉴스 RSS 최신 기사를 보여 준다.
+
+    ``--ticker`` 를 주면 그 종목이 태그된 기사만 남긴다. ``--json``·``--csv``
+    가 없으면 사람이 읽는 두 줄 형식에 출처 표시를 붙인다.
+
+    Args:
+        args: 파싱한 인자(``feed``·``ticker``·``limit``·``json``·``csv``).
+        out: 출력 스트림.
+
+    Returns:
+        프로세스 종료 코드. 조건에 맞는 기사가 없어도 0.
+
+    Raises:
+        ValueError: 종목코드·회사명이 잘못됐을 때.
+        YonhapFeedError: 응답이 RSS 모양이 아닐 때. 한 번 부르고 끝나는
+            명령이라 ``strict=True`` 로 불러 장애를 "기사 없음"으로 숨기지 않는다.
+        httpx.HTTPError: 재시도 뒤에도 피드 요청이 실패했을 때.
+    """
     codes = set(await _codes(args.ticker))
     async with YonhapScraper() as yna:
         # 한 번 부르고 끝나는 명령이다 -- 피드 장애를 "기사 없음"(종료 0)으로 보이지 않는다.
@@ -188,6 +351,23 @@ async def _cmd_news(args: argparse.Namespace, out: TextIO) -> int:
 
 
 async def _cmd_dart(args: argparse.Namespace, out: TextIO) -> int:
+    """``krx-news dart``: 최근 DART 공시를 최신 접수 순으로 보여 준다.
+
+    Args:
+        args: 파싱한 인자(``ticker``·``keyword``·``days``·``market``·
+            ``corrections``·``limit``·``json``·``csv``).
+        out: 출력 스트림.
+
+    Returns:
+        프로세스 종료 코드. 조건에 맞는 공시가 없어도 0.
+
+    Raises:
+        SystemExit: DART 키가 없을 때(``_dart_from_env``).
+        ValueError: 잘못된 종목·기간·시장·건수.
+        DartAPIError: DART 가 오류 상태를 돌려줬을 때.
+        DartQuotaExceededError: 모든 키가 하루 한도를 넘었을 때.
+        httpx.HTTPError: 재시도 뒤에도 DART 요청이 실패했을 때.
+    """
     async with _dart_from_env() as dart:
         items = await recent_disclosures(
             dart,
@@ -213,6 +393,24 @@ async def _cmd_dart(args: argparse.Namespace, out: TextIO) -> int:
 
 
 async def _cmd_doc(args: argparse.Namespace, out: TextIO) -> int:
+    """``krx-news doc``: 공시 원문을 태그 걷어낸 텍스트로 보여 준다.
+
+    Args:
+        args: 파싱한 인자(``rcept_no``·``max_chars``).
+        out: 출력 스트림.
+
+    Returns:
+        프로세스 종료 코드(성공 0).
+
+    Raises:
+        SystemExit: DART 키가 없을 때(``_dart_from_env``).
+        ValueError: 접수번호가 14자리 숫자가 아니거나 ``max_chars`` 가 1 미만,
+            또는 DART 에 그 접수번호의 문서가 없을 때.
+        DartAPIError: DART 가 오류 상태를 돌려줬을 때. 예: 방금 접수된 공시는
+            원문이 아직 없어 "014 파일이 존재하지 않습니다".
+        DartQuotaExceededError: 모든 키가 하루 한도를 넘었을 때.
+        httpx.HTTPError: 재시도 뒤에도 DART 요청이 실패했을 때.
+    """
     async with _dart_from_env() as dart:
         text = await disclosure_text(dart, args.rcept_no, max_chars=args.max_chars)
     print(text, file=out)
@@ -220,6 +418,24 @@ async def _cmd_doc(args: argparse.Namespace, out: TextIO) -> int:
 
 
 async def _cmd_search(args: argparse.Namespace, out: TextIO) -> int:
+    """``krx-news search``: 네이버 검색 API 로 뉴스를 찾는다.
+
+    네이버 약관 때문에 ``--csv`` 파일 저장은 없고, 화면 출력에는 원문 링크와
+    출처 표시를 함께 붙인다.
+
+    Args:
+        args: 파싱한 인자(``query``·``ticker``·``limit``·``json``).
+        out: 출력 스트림.
+
+    Returns:
+        프로세스 종료 코드(성공 0).
+
+    Raises:
+        ValueError: 잘못된 종목·인자, 또는 네이버 키가 없을 때
+            (``NaverKeyMissingError`` 는 ``ValueError`` 하위).
+        NaverAPIError: 네이버가 오류를 돌려줬을 때(키 거절 등).
+        httpx.HTTPError: 재시도 뒤에도 요청이 실패했을 때.
+    """
     tickers = await _codes(args.ticker) or None
     async with NaverNewsScraper.from_env() as naver:
         articles = await naver.search_news(args.query, limit=args.limit, tickers=tickers)
@@ -241,7 +457,21 @@ async def watch_once(
     codes: set[str],
     feeds: Sequence[str],
 ) -> list[NewsArticle | Disclosure]:
-    """한 바퀴: 처음 보는 기사·공시만, 오래된 것부터."""
+    """한 바퀴: 처음 보는 기사·공시만, 오래된 것부터.
+
+    폴링이라 관용적이다. 한 바퀴의 피드·DART 오류는 로그로 넘기고 다음
+    바퀴에 다시 받는다.
+
+    Args:
+        yna: 연합뉴스 스크레이퍼.
+        dart: DART 스크레이퍼. None 이면 이번 바퀴는 공시를 받지 않는다.
+        seen: 이미 보여 준 항목을 기억하는 중복 제거기. 바퀴마다 갱신된다.
+        codes: 남길 6자리 종목코드. 비면 전 종목.
+        feeds: 읽을 연합뉴스 섹션(``FEEDS`` 의 키).
+
+    Returns:
+        새 기사·공시를 ``published_at``(같으면 접수번호) 오름차순으로.
+    """
     found: list[NewsArticle | Disclosure] = []
     for a in seen.filter_new(await yna.scrape_news(feeds)):
         if not codes or codes & set(a.tickers):
@@ -258,6 +488,26 @@ async def watch_once(
 
 
 async def _cmd_watch(args: argparse.Namespace, out: TextIO) -> int:
+    """``krx-news watch``: 새 기사·공시가 뜰 때마다 한 줄씩 찍는다.
+
+    연합뉴스는 ``--interval`` 초마다, DART 공시는 ``DART_API_KEY`` 가 있을 때만
+    ``--dart-interval`` 초마다 폴링한다. 시작할 때는 최근 ``--limit`` 건만
+    보여 준다(``--backlog`` 면 전부). Ctrl+C 로 끝낸다.
+
+    Args:
+        args: 파싱한 인자(``interval``·``dart_interval``·``ticker``·``feed``·
+            ``limit``·``backlog``·``once``).
+        out: 출력 스트림. 줄마다 flush 한다.
+
+    Returns:
+        프로세스 종료 코드. ``--once`` 로 한 바퀴만 돌면 0. 그 밖에는
+        중단(``KeyboardInterrupt``)될 때까지 돌아오지 않는다.
+
+    Raises:
+        SystemExit: ``--interval`` 이 ``MIN_WATCH_INTERVAL`` 보다, 또는
+            ``--dart-interval`` 이 ``MIN_DART_INTERVAL`` 보다 짧을 때.
+        ValueError: 종목코드·회사명이 잘못됐을 때.
+    """
     if args.interval < MIN_WATCH_INTERVAL:
         raise SystemExit(f"krx-news: --interval must be at least {MIN_WATCH_INTERVAL} seconds")
     if args.dart_interval < MIN_DART_INTERVAL:
@@ -305,12 +555,35 @@ async def _cmd_watch(args: argparse.Namespace, out: TextIO) -> int:
 
 
 def _cmd_mcp(args: argparse.Namespace, out: TextIO) -> int:
+    """``krx-news mcp``: stdio MCP 서버를 띄운다(``krx-news-client-mcp`` 와 같다).
+
+    비동기 처리기가 아니라 ``main`` 이 ``asyncio.run`` 없이 바로 부른다.
+    ``mcp_server`` 는 이 명령을 쓸 때만 import 한다(lazy import).
+
+    Args:
+        args: 파싱한 인자. 쓰지 않는다(다른 처리기와 모양을 맞춘다).
+        out: 출력 스트림. 쓰지 않는다(MCP 는 stdio 로 말한다).
+
+    Returns:
+        프로세스 종료 코드(``mcp_server.main`` 의 반환값).
+
+    Raises:
+        SystemExit: ``mcp`` extra 가 설치되지 않았을 때.
+    """
     from krx_news_client.mcp_server import main as mcp_main
 
     return mcp_main([])
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """``krx-news`` 의 argparse 파서를 만든다.
+
+    하위 명령: ``news``·``watch``·``dart``·``doc``·``search``·``doctor``·
+    ``mcp``. README 의 명령 예시가 이 파서로 파싱되는지 테스트가 확인한다.
+
+    Returns:
+        하위 명령이 모두 붙은 파서. 고른 명령은 ``args.command`` 에 들어간다.
+    """
     parser = argparse.ArgumentParser(
         prog="krx-news",
         description=(
@@ -322,11 +595,23 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command")
 
     def ticker_arg(p: argparse.ArgumentParser) -> None:
+        """``--ticker``/``-t``(종목코드·회사명 여러 개) 옵션을 붙인다.
+
+        Args:
+            p: 옵션을 붙일 하위 명령 파서.
+        """
         p.add_argument("--ticker", "-t", nargs="+", default=[], metavar="CODE",
                        help="6자리 종목코드나 DART 회사명(여럿 가능), 예: 005930 삼성전자. "
                             "회사명은 DART_API_KEY 가 있어야 풉니다")
 
     def common(p: argparse.ArgumentParser, command: str, *, csv_file: bool = True) -> None:
+        """``--limit``/``-n`` 과 서로 배타인 출력 형식(``--json``·``--csv``)을 붙인다.
+
+        Args:
+            p: 옵션을 붙일 하위 명령 파서.
+            command: 명령 이름. ``DEFAULT_LIMITS`` 에서 도움말의 기본 건수를 찾는다.
+            csv_file: False 면 ``--csv`` 를 붙이지 않는다(네이버 약관상 저장 금지).
+        """
         p.add_argument("--limit", "-n", type=int, default=None,
                        help=f"최대 건수 (기본 {DEFAULT_LIMITS[command]}, --csv 는 전부)")
         fmt = p.add_mutually_exclusive_group()
@@ -393,6 +678,11 @@ def _tolerate_unencodable(stream: TextIO) -> None:
 
     Windows 에서 출력을 파일·파이프로 돌리면 stdout 이 cp949 라 ✓·이모지·일부 한자를 못 쓴다.
     그대로 두면 ``UnicodeEncodeError`` 로 명령이 멈춘다.
+
+    Args:
+        stream: 고칠 스트림(보통 ``sys.stdout``·``sys.stderr``). ``errors`` 가
+            ``"strict"`` 이고 ``reconfigure`` 가 있을 때만 바꾸고, 못 바꾸면
+            그대로 둔다.
     """
     if getattr(stream, "errors", None) == "strict" and hasattr(stream, "reconfigure"):
         try:
@@ -402,6 +692,27 @@ def _tolerate_unencodable(stream: TextIO) -> None:
 
 
 def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
+    """``krx-news``·``krx-news-client`` 콘솔 스크립트의 진입점.
+
+    인자가 없거나 첫 인자가 옵션이면(``-h``·``--help``·``--version`` 제외)
+    ``news`` 명령으로 본다. 외부 서비스 오류와 잘못된 인자는 트레이스백 대신
+    stderr 에 ``krx-news: ...`` 한 줄로 알린다.
+
+    Args:
+        argv: 명령행 인자(프로그램 이름 제외). None 이면 ``sys.argv[1:]``.
+        out: 명령 출력을 쓸 스트림. None 이면 ``sys.stdout`` 이고, 이때
+            stdout·stderr 가 못 쓰는 글자를 ``?`` 로 바꾸게 한다. 오류 한 줄은
+            ``out`` 과 상관없이 ``sys.stderr`` 로 간다.
+
+    Returns:
+        프로세스 종료 코드. 0 성공, 1 외부 서비스 실패(DART·네이버·연합뉴스·
+        HTTP), 2 잘못된 인자·키 없음(``ValueError``), 130 Ctrl+C.
+
+    Raises:
+        SystemExit: argparse 가 끝낼 때(``--help``·``--version``·잘못된 옵션),
+            DART 키가 없을 때, ``watch`` 폴링 간격이 너무 짧을 때, ``mcp``
+            extra 가 없을 때.
+    """
     if out is None:
         _tolerate_unencodable(sys.stdout)
         _tolerate_unencodable(sys.stderr)
