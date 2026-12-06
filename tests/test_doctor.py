@@ -124,3 +124,20 @@ def test_columns_line_up_with_korean_names(yonhap_ok):
         if (m := re.match(r"^[✓✗–] (.+?)\s{2,}(\S.*)$", line))
     ]
     assert len(starts) >= 5 and len(set(starts)) == 1, starts
+
+
+def test_cli_survives_a_cp949_stdout(yonhap_ok, monkeypatch):
+    # Windows 에서 `krx-news doctor > out.txt` 처럼 돌리면 stdout 이 cp949 다. ✓·✗·– 가
+    # cp949 에 없어 UnicodeEncodeError 로 멈추면 안 된다.
+    import sys
+
+    from krx_news_client.cli import main
+
+    for name in ALL_KEYS:
+        monkeypatch.delenv(name, raising=False)
+    raw = io.BytesIO()
+    stream = io.TextIOWrapper(raw, encoding="cp949", errors="strict")
+    monkeypatch.setattr(sys, "stdout", stream)
+    assert main(["doctor"]) == 0
+    stream.flush()
+    assert "연합뉴스".encode("cp949") in raw.getvalue()

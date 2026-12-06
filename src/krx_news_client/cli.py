@@ -369,7 +369,23 @@ _COMMANDS = {
 }
 
 
+def _tolerate_unencodable(stream: TextIO) -> None:
+    """못 쓰는 글자는 ``?`` 로 바꾸게 한다(인코딩은 그대로).
+
+    Windows 에서 출력을 파일·파이프로 돌리면 stdout 이 cp949 라 ✓·이모지·일부 한자를 못 쓴다.
+    그대로 두면 ``UnicodeEncodeError`` 로 명령이 멈춘다.
+    """
+    if getattr(stream, "errors", None) == "strict" and hasattr(stream, "reconfigure"):
+        try:
+            stream.reconfigure(errors="replace")
+        except (ValueError, OSError):  # pragma: no cover - 이미 쓰기 시작한 스트림 등
+            pass
+
+
 def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
+    if out is None:
+        _tolerate_unencodable(sys.stdout)
+        _tolerate_unencodable(sys.stderr)
     out = out or sys.stdout
     argv = list(sys.argv[1:] if argv is None else argv)
     parser = build_parser()
