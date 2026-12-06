@@ -288,7 +288,7 @@ src/krx_news_client/
   models/         NewsArticle, Disclosure, DisclosureDocument, Company
   scrapers/       base (HTTP, retries) · dart · yonhap · naver · toss
 tests/            pytest + pytest-httpx mocks (README snippets are run too)
-examples/         basic_usage.py, stock_alert.py
+examples/         basic_usage.py, stock_alert.py, filings_to_csv.py
 scripts/          documentation images (not shipped in the package)
 ```
 
@@ -311,7 +311,7 @@ Module call flows and the external API specs are in [ARCHITECTURE.md](ARCHITECTU
 | [Guide](docs/guide.en.md) | Sync functions and DataFrames, company-name lookup, detailed Yonhap, Naver, DART and Toss usage, design rationale, response fields, architecture |
 | [Architecture](ARCHITECTURE.md) | Module dependencies, call flows, external API, environment and error model specs (Korean) |
 | [Comparison](docs/comparison.en.md) | Scope and code compared with calling OpenDART directly, Naver, pykrx and FinanceDataReader |
-| [Examples](examples/) | Basic usage and stock alert polling examples |
+| [Examples](examples/) | Basic usage and stock alert polling examples, plus `filings_to_csv.py`, which saves a year of one company's filings as an Excel-friendly CSV |
 | [Changelog](CHANGELOG.md) | Release history |
 
 ## Works Well With
