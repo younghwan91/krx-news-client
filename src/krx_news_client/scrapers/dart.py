@@ -150,7 +150,10 @@ class DartScraper(BaseScraper):
         keys = [str(source.get(name) or "").strip() for name in names]
         keys = [k for k in keys if k]
         if not keys:
-            raise ValueError(f"DART API key not configured (checked: {', '.join(names)})")
+            raise ValueError(
+                f"DART API key not configured (checked: {', '.join(names)}). "
+                "Get a free key at https://opendart.fss.or.kr/ (인증키 신청) and set DART_API_KEY."
+            )
         return cls(keys)
 
     def _next_key(self) -> str:

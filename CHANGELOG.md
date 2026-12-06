@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- **`await` 없이 부르는 동기 함수.** `get_news()`(연합뉴스, 키 없음)·`get_disclosures()`(최근 0~7일 DART)·
+  `read_disclosure()`(공시 원문)·`search_news()`(네이버). 스크립트에서는 `asyncio.run`으로, 이미 루프가 도는
+  Jupyter에서는 별도 스레드의 새 루프에서 돈다. `get_news`는 피드를 못 읽으면 빈 리스트 대신 예외를 올린다.
+  README 빠른 시작이 `async with` 없이 세 줄이 됐다. 2026-12-06 실제 연합뉴스 RSS·DART로 확인했다.
+
+### Changed
+
+- `DartScraper.from_env()`가 키가 없을 때 내는 `ValueError`에 발급처(opendart.fss.or.kr)를 적는다.
+
 ### Fixed
 
 - **토스 차단 시작일 정정: 2026-11-26 → 2026-10-30 무렵.** quant-airflow 일일 수집의 마지막 성공이

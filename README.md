@@ -34,12 +34,13 @@ pip install krx-news-client   # Python 3.11 이상
 ```
 
 ```python
-from krx_news_client import YonhapScraper
-async with YonhapScraper() as yna:   # 키 없음 (연합뉴스 마켓+ RSS)
-    for a in (await yna.scrape_news())[:3]: print(f"{a.published_at:%m-%d %H:%M}", a.tickers, a.title)
+from krx_news_client import get_news
+
+for a in get_news(limit=3):   # 키 없음 (연합뉴스 마켓+ RSS)
+    print(f"{a.published_at:%m-%d %H:%M}", a.tickers, a.title)
 ```
 
-Jupyter나 `python -m asyncio`에서 그대로 실행됩니다(스크립트에서는 `async def main()`으로 감싸 `asyncio.run(main())`). 연합뉴스 마켓+ 최신 기사가 최신순으로 나오고, 기사에 `회사명[종목코드]` 표기가 있으면 `tickers`에 담깁니다. 2026-11-26 실제 실행 결과입니다.
+스크립트와 Jupyter 어디서나 그대로 실행됩니다. 연합뉴스 마켓+ 최신 기사가 최신순으로 나오고, 기사에 `회사명[종목코드]` 표기가 있으면 `tickers`에 담깁니다. 2026-11-26 실제 실행 결과입니다.
 
 ```text
 11-26 19:49 ['101000'] KS인더스트리, 50억원 유상증자…프라임라이트투자조합1호에 제3자배정
@@ -47,7 +48,14 @@ Jupyter나 `python -m asyncio`에서 그대로 실행됩니다(스크립트에�
 11-26 18:35 [] 무디스 "AI확산에 동일 산업 내 기업 간 신용도 격차 확대될 것"
 ```
 
-공시는 `DartScraper.from_env()`(`DART_API_KEY`, [opendart.fss.or.kr](https://opendart.fss.or.kr/)에서 무료 발급), 종목명으로 찾는 뉴스는 `NaverNewsScraper.from_env()`(`NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET`, [네이버 개발자 센터](https://developers.naver.com/apps/#/register)에서 "검색" API로 무료 발급)로 받습니다(아래 [예제 갤러리](#예제-갤러리)).
+| 함수 | 돌려주는 것 | 키 |
+|---|---|---|
+| `get_news(tickers=["005930"])` | 연합뉴스 섹션 최신 기사 | 없음 |
+| `get_disclosures(["005930"], keyword="자기주식", days=7)` | 최근 7일 이내 DART 공시(정정 공시는 기본으로 뺍니다) | `DART_API_KEY`([opendart.fss.or.kr](https://opendart.fss.or.kr/)에서 무료 발급) |
+| `read_disclosure("20261126000830")` | 접수번호의 공시 원문 텍스트 | `DART_API_KEY` |
+| `search_news("삼성전자", tickers=["005930"])` | 네이버 뉴스 검색 결과 | `NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET`([네이버 개발자 센터](https://developers.naver.com/apps/#/register)에서 "검색" API로 무료 발급) |
+
+이 함수들은 부를 때마다 연결을 새로 엽니다. 폴링 루프처럼 여러 번 부르거나 백필을 돌릴 때는 비동기 클래스(`DartScraper`·`YonhapScraper`·`NaverNewsScraper`)를 씁니다(아래 [예제 갤러리](#예제-갤러리)).
 
 ## 터미널에서 바로
 

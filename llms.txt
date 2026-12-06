@@ -9,7 +9,8 @@ MCP server (DART only, read-only): `claude mcp add krx-news -e DART_API_KEY=... 
 
 Rules for writing code against this library:
 
-- Everything is async: `async with DartScraper.from_env() as dart, YonhapScraper() as yna, NaverNewsScraper.from_env() as naver:`. In a script wrap it in `asyncio.run(main())`.
+- One-off calls are synchronous: `get_news(tickers=[...], limit=...)` (Yonhap, no key), `get_disclosures(["005930"], keyword=..., days=0..7)`, `read_disclosure(rcept_no)`, `search_news("삼성전자", tickers=["005930"])`. They work in scripts and in Jupyter.
+- Polling loops and backfills use the async classes: `async with DartScraper.from_env() as dart, YonhapScraper() as yna, NaverNewsScraper.from_env() as naver:`. In a script wrap it in `asyncio.run(main())`.
 - `DartScraper.from_env()` reads `DART_API_KEY` (free key from https://opendart.fss.or.kr). `NaverNewsScraper.from_env()` reads `NAVER_CLIENT_ID` and `NAVER_CLIENT_SECRET` (free, https://developers.naver.com/apps/#/register, enable "Search"). Never hard-code or print keys. `YonhapScraper()` needs no key.
 - Main calls: `dart.scrape_disclosures()` (yesterday and today, newest first), `dart.fetch_document(rcept_no)`, `yna.scrape_news(["market"])`, `naver.search_news("삼성전자", tickers=["005930"], since=date(...))`. Results are newest first.
 - Terms: Yonhap RSS is for personal, non-commercial use and forbids AI use; Naver Search API results must not be stored (beyond 21 days), cached, given to third parties or fed to AI. For LLM input or backtest storage use DART filings.
