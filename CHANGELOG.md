@@ -51,6 +51,14 @@
 
 ### Changed
 
+- **공시 조회가 `limit` 을 채우면 남은 페이지를 받지 않는다(#58).** `get_disclosures`·`krx-news dart`·MCP
+  `recent_disclosures` 가 `limit` 건만 돌려주면서도 기간의 `list.json` 을 마지막 페이지까지 받아, 전 종목 하루치에
+  10~30번, MCP `days=7` 이면 35~100번을 불렀다. DART 는 접수일 내림차순으로 준다(2026-12-07 실제 요청으로 확인:
+  2일치 13쪽에서 페이지를 넘겨도 날짜가 거꾸로 가지 않았다). 다만 같은 날 안에서는 접수번호 순서가 아니어서,
+  `limit` 번째 공시의 접수일이 끝난 페이지까지 받고 멈춘다 -- 결과는 전부 받을 때와 같다.
+  `DartScraper.scrape_disclosures(stop_when=...)` 로 같은 멈춤 조건을 직접 줄 수 있다. `watch`(오늘치 전부,
+  `limit` 없음)는 그대로다 -- 같은 날 안의 순서를 믿을 수 없어 "한 페이지가 모두 본 것"으로 멈추면 새 공시를
+  놓칠 수 있다.
 - **모든 함수·클래스에 타입 힌트와 Google 스타일 docstring.** `Args`·`Returns`·`Raises` 를 갖춰 IDE 와
   `help()` 에서 바로 읽힌다. `async with DartScraper(...) as dart` 의 `dart` 가 이제 `Any` 가 아니라 그
   스크레이퍼 타입으로 잡힌다(`__aenter__ -> Self`). 동작은 바뀌지 않는다. 쓰지 않던 `naver` 모듈 로거를 지웠다.

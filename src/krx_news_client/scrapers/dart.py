@@ -7,7 +7,7 @@ import os
 import re
 import warnings
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -615,6 +615,7 @@ class DartScraper(BaseScraper):
         corp_cls: str | None = None,
         corp_code: str | None = None,
         strict: bool = False,
+        stop_when: Callable[[list[Disclosure]], bool] | None = None,
     ) -> list[Disclosure]:
         """기간의 공시를 가져와 ``Disclosure`` 모델로 바꾼다.
 
@@ -641,10 +642,13 @@ class DartScraper(BaseScraper):
             strict: True 면 첫 오류(``DartAPIError``·HTTP 오류·키 없음)를 그대로
                 올린다. 한 번 부르고 끝나는 조회(CLI ``dart``·MCP·``get_disclosures``)용이다
                 -- 오류를 "공시 없음"으로 돌려주면 안 된다.
+            stop_when: 페이지를 하나 받을 때마다 지금까지 모은 공시로 부른다. True 를
+                돌려주면 남은 페이지를 받지 않는다(``recent_disclosures`` 가 ``limit`` 을
+                채우면 멈추는 데 쓴다). None(기본)이면 마지막 페이지까지 받는다.
 
         Returns:
             ``Disclosure`` 목록(DART 응답 순서). ``strict=False`` 에서 중간에 실패했으면
-            그때까지 모은 일부.
+            그때까지 모은 일부. ``stop_when`` 이 True 를 돌려줬으면 그 페이지까지.
 
         Raises:
             DartQuotaExceededError: 모든 키가 일한도(020)를 소진했다(``strict`` 와
@@ -664,7 +668,7 @@ class DartScraper(BaseScraper):
         bgn_de = bgn_de or yesterday.strftime("%Y%m%d")
         end_de = end_de or today.strftime("%Y%m%d")
 
-        rows: list[dict[str, Any]] = []
+        disclosures: list[Disclosure] = []
         page = 1
         while True:
             try:
@@ -681,43 +685,54 @@ class DartScraper(BaseScraper):
                     "DART API request failed (page %d), stopping with partial results", page
                 )
                 break
-            rows.extend(payload.get("list") or [])
+            disclosures.extend(self._to_disclosure(item) for item in payload.get("list") or [])
             total_page = int(payload.get("total_page") or 0)
             if page >= total_page:
                 break
+            if stop_when is not None and stop_when(disclosures):
+                logger.info("DART: stopped after page %d of %d (enough rows)", page, total_page)
+                break
             page += 1
-
-        disclosures: list[Disclosure] = []
-        for item in rows:
-            rcept_no = item.get("rcept_no", "")
-            url = DETAIL_URL.format(rcept_no=rcept_no)
-            rcept_dt = item.get("rcept_dt", "")
-
-            try:
-                # rcept_dt 는 접수'일'(KST)이라 시각이 없다 -- 00:00 KST 로 둔다.
-                # tz 를 붙이는 이유는 toss.py 의 ``KST`` 주석과 같다: naive 로
-                # 두면 소비자의 timestamptz 컬럼에서 9시간 밀린다(날짜까지 넘어간다).
-                published_at = datetime.strptime(rcept_dt, "%Y%m%d").replace(tzinfo=KST)
-            except (ValueError, TypeError):
-                published_at = datetime.now(tz=KST)
-
-            # report_nm 뒤에 공백이 줄줄이 붙어 오는 경우가 있다.
-            report_nm = str(item.get("report_nm") or "").strip()
-            disclosures.append(
-                self._make_disclosure(
-                    title=report_nm,
-                    url=url,
-                    company=item.get("corp_name", ""),
-                    ticker=item.get("stock_code", ""),
-                    disclosure_type=report_nm,
-                    published_at=published_at,
-                    rcept_no=rcept_no,
-                    corp_code=item.get("corp_code") or "",
-                    corp_cls=item.get("corp_cls") or "",
-                    rm=item.get("rm") or "",
-                    is_correction=is_correction(report_nm),
-                )
-            )
 
         logger.info("DART: collected %d disclosures (%s ~ %s)", len(disclosures), bgn_de, end_de)
         return disclosures
+
+    def _to_disclosure(self, item: dict[str, Any]) -> Disclosure:
+        """``list.json`` 의 한 행을 ``Disclosure`` 로 바꾼다.
+
+        ``published_at`` 은 접수일(``rcept_dt``) 00:00 KST(tz 있음)다. 날짜를 못
+        읽으면 지금(KST)으로 둔다.
+
+        Args:
+            item: ``list.json`` 응답 ``list`` 의 원본 dict 하나.
+
+        Returns:
+            정규화한 공시.
+        """
+        rcept_no = item.get("rcept_no", "")
+        url = DETAIL_URL.format(rcept_no=rcept_no)
+        rcept_dt = item.get("rcept_dt", "")
+
+        try:
+            # rcept_dt 는 접수'일'(KST)이라 시각이 없다 -- 00:00 KST 로 둔다.
+            # tz 를 붙이는 이유는 toss.py 의 ``KST`` 주석과 같다: naive 로
+            # 두면 소비자의 timestamptz 컬럼에서 9시간 밀린다(날짜까지 넘어간다).
+            published_at = datetime.strptime(rcept_dt, "%Y%m%d").replace(tzinfo=KST)
+        except (ValueError, TypeError):
+            published_at = datetime.now(tz=KST)
+
+        # report_nm 뒤에 공백이 줄줄이 붙어 오는 경우가 있다.
+        report_nm = str(item.get("report_nm") or "").strip()
+        return self._make_disclosure(
+            title=report_nm,
+            url=url,
+            company=item.get("corp_name", ""),
+            ticker=item.get("stock_code", ""),
+            disclosure_type=report_nm,
+            published_at=published_at,
+            rcept_no=rcept_no,
+            corp_code=item.get("corp_code") or "",
+            corp_cls=item.get("corp_cls") or "",
+            rm=item.get("rm") or "",
+            is_correction=is_correction(report_nm),
+        )
