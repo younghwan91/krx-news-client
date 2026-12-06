@@ -9,7 +9,7 @@
 
 **DART 공시와 한국 증시 뉴스(연합뉴스 RSS·네이버 검색 API)를 한 스키마로 받는 Python 클라이언트입니다.**
 
-키 없는 뉴스 피드부터 종목 뉴스 검색, 공시 원문까지 씁니다. 파이썬 코드로도, 터미널에서 `uvx krx-news-client` 한 줄로도, AI 에이전트의 [MCP 서버](#ai-에이전트mcp)로도 쓸 수 있습니다.
+회사명으로 공시를 찾고 원문까지 읽으며, 키 없는 뉴스 피드와 종목 뉴스 검색도 씁니다. `await` 없는 파이썬 세 줄로도, 터미널에서 `uvx krx-news-client` 한 줄로도, AI 에이전트의 [MCP 서버](#ai-에이전트mcp)로도 쓸 수 있습니다.
 
 [![CI](https://github.com/younghwan91/krx-news-client/actions/workflows/ci.yml/badge.svg)](https://github.com/younghwan91/krx-news-client/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
@@ -22,10 +22,10 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
-  <img alt="DART 공시와 토스증권 뉴스를 종목별 한 타임라인에 찍고, 두 출처가 같은 필드로 채워진 레코드 카드 두 장" src="docs/images/hero-light.png" width="100%">
+  <img alt="다섯 회사를 회사명으로 조회한 90일치 DART 공시를 종류별 색으로 찍은 타임라인과, 그중 한 공시의 레코드와 원문 항목을 보여 주는 카드 두 장" src="docs/images/hero-light.png" width="100%">
 </picture>
 
-<p align="center"><sub>뉴스와 DART 공시를 종목별 한 타임라인에 묶어 같은 필드로 돌려줍니다. 그림의 뉴스는 2026-11-26 차단 전의 토스증권 실행 결과입니다.</sub></p>
+<p align="center"><sub>회사명으로 90일치 공시를 받고, 그중 한 건의 원문에서 배당금총액·기준일을 읽었습니다. 2026-12-06 실제 DART 실행 결과입니다(<code>scripts/make_hero.py</code>).</sub></p>
 
 ## 빠른 시작
 
@@ -199,7 +199,7 @@ prompt = f"다음 공시를 세 줄로 요약해 줘.\n\n# {d.title}\n\n{doc.tex
 
 | 문서 | 내용 |
 |---|---|
-| [가이드](docs/guide.md) | 토스·DART 상세 사용법(연합뉴스·네이버는 README와 docstring), 설계 배경, 토스 API 주의사항, 응답 필드, 구조 |
+| [가이드](docs/guide.md) | 동기 함수·DataFrame, 회사명 찾기, 연합뉴스·네이버·DART·토스 상세 사용법, 설계 배경, 응답 필드, 구조 |
 | [다른 방법과 비교](docs/comparison.md) | OpenDART 직접 호출·네이버·pykrx·FinanceDataReader와 다룬 범위와 코드 비교 |
 | [예제](examples/) | 기본 사용법과 종목 알림 폴링 예제 |
 | [변경 이력](CHANGELOG.md) | 버전별 변경 사항 |

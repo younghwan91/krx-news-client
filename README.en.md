@@ -9,7 +9,7 @@
 
 **A Python client for DART disclosures and Korean stock news (Yonhap RSS, Naver Search API) in one unified schema.**
 
-From a keyless news feed to per-company news search and raw disclosure documents: from Python, from your terminal with one `uvx krx-news-client`, or from an AI agent through the [MCP server](#ai-agents-mcp).
+Find filings by company name and read the filing text, plus a keyless news feed and per-company news search: from three lines of plain Python, from your terminal with one `uvx krx-news-client`, or from an AI agent through the [MCP server](#ai-agents-mcp).
 
 [![CI](https://github.com/younghwan91/krx-news-client/actions/workflows/ci.yml/badge.svg)](https://github.com/younghwan91/krx-news-client/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
@@ -22,10 +22,10 @@ From a keyless news feed to per-company news search and raw disclosure documents
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
-  <img alt="DART disclosures and Toss Securities news plotted on a unified per-ticker timeline, with two record cards sharing the same fields" src="docs/images/hero-light.png" width="100%">
+  <img alt="A 90-day timeline of DART filings for five companies looked up by name, colored by filing kind, with cards showing one filing's record and items read from its text" src="docs/images/hero-light.png" width="100%">
 </picture>
 
-<p align="center"><sub>News and DART disclosures on one per-ticker timeline with shared fields. The news in the picture is a Toss Securities run from before the 2026-11-26 block.</sub></p>
+<p align="center"><sub>Ninety days of filings fetched by company name, and the dividend total and record date read from one filing's text. A live DART run on 2026-12-06 (<code>scripts/make_hero.py</code>).</sub></p>
 
 ## Quick Start
 
@@ -199,7 +199,7 @@ See [Toss Caveats](docs/guide.en.md#toss-caveats) for the full list, response fi
 
 | Doc | What's inside |
 |---|---|
-| [Guide](docs/guide.en.md) | Detailed Toss & DART usage (Yonhap and Naver: this README and docstrings), design rationale, Toss API caveats, response fields, architecture |
+| [Guide](docs/guide.en.md) | Sync functions and DataFrames, company-name lookup, detailed Yonhap, Naver, DART and Toss usage, design rationale, response fields, architecture |
 | [Comparison](docs/comparison.en.md) | Scope and code compared with calling OpenDART directly, Naver, pykrx and FinanceDataReader |
 | [Examples](examples/) | Basic usage and stock alert polling examples |
 | [Changelog](CHANGELOG.md) | Release history |
