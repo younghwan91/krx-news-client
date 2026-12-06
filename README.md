@@ -102,6 +102,61 @@ Claude·Cursor 같은 에이전트가 DART 공시를 직접 찾고 **원문 본�
 claude mcp add krx-news -e DART_API_KEY=발급받은키 -- uvx --from 'krx-news-client[mcp]' krx-news-client-mcp
 ```
 
+<!-- mcp-configs:start -->
+<details>
+<summary>Claude Desktop · Cursor · VS Code 설정</summary>
+
+세 클라이언트 모두 [uv](https://docs.astral.sh/uv/getting-started/installation/)가 설치돼 있어야 합니다(`uvx`가 패키지를 받아 실행합니다). macOS의 Claude Desktop이 `uvx`를 못 찾으면 `"command"`에 `which uvx`로 나온 전체 경로를 넣으세요.
+
+**Claude Desktop** — 설정 → 개발자 → 설정 편집으로 `claude_desktop_config.json`을 엽니다(macOS `~/Library/Application Support/Claude/`, Windows `%APPDATA%\Claude\`). 저장한 뒤 앱을 완전히 껐다 켭니다.
+
+```json
+{
+  "mcpServers": {
+    "krx-news": {
+      "command": "uvx",
+      "args": ["--from", "krx-news-client[mcp]", "krx-news-client-mcp"],
+      "env": { "DART_API_KEY": "발급받은키" }
+    }
+  }
+}
+```
+
+**Cursor** — `~/.cursor/mcp.json`(모든 프로젝트) 또는 프로젝트의 `.cursor/mcp.json`에 넣습니다.
+
+```json
+{
+  "mcpServers": {
+    "krx-news": {
+      "command": "uvx",
+      "args": ["--from", "krx-news-client[mcp]", "krx-news-client-mcp"],
+      "env": { "DART_API_KEY": "발급받은키" }
+    }
+  }
+}
+```
+
+**VS Code** — 프로젝트의 `.vscode/mcp.json`에 넣습니다. 키는 처음 실행할 때 물어보고 VS Code가 보관하므로 파일에 남지 않습니다.
+
+```json
+{
+  "inputs": [
+    { "type": "promptString", "id": "dart-key", "description": "DART API 키 (opendart.fss.or.kr)", "password": true }
+  ],
+  "servers": {
+    "krx-news": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["--from", "krx-news-client[mcp]", "krx-news-client-mcp"],
+      "env": { "DART_API_KEY": "${input:dart-key}" }
+    }
+  }
+}
+```
+
+</details>
+<!-- mcp-configs:end -->
+
 | 도구 | 하는 일 |
 |---|---|
 | `recent_disclosures` | 공시를 종목코드나 회사명·제목 키워드(`유상증자`·`자기주식`·`공급계약`)·시장으로 거릅니다. 종목을 주면 최대 10년, 전 종목은 7일까지 |

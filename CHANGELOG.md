@@ -33,6 +33,10 @@
   호출), pandas·mcp 설치를 한 화면에 보여 준다. 키 값은 찍지 않는다. 빠진 키는 발급처와 OS에 맞는 설정
   명령(Windows는 PowerShell `$env:`·`setx`, 그 밖은 `export`)을 보여 준다. 켜 둔 것이 동작하지 않을 때만
   종료 코드 1이다(키 없음은 선택). CLI의 "키 없음" 오류도 같은 OS별 안내를 쓴다.
+- **README에 Claude Desktop·Cursor·VS Code용 MCP 설정.** 지금까지는 Claude Code 명령 한 줄뿐이었다. 접히는
+  블록에 클라이언트별 JSON과 설정 파일 위치를 넣었다. VS Code 예시는 키를 `promptString` 입력으로 받아 파일에
+  남기지 않는다. JSON이 깨지거나 명령이 패키지 진입점과 어긋나면 테스트가 실패한다. 2026-12-07 README 명령
+  그대로 PyPI 0.6.1 서버에 stdio로 붙어 도구 목록을 받았다.
 
 ### Changed
 

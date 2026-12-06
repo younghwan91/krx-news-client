@@ -102,6 +102,61 @@ An MCP server lets agents such as Claude or Cursor find DART filings and **read 
 claude mcp add krx-news -e DART_API_KEY=your-key -- uvx --from 'krx-news-client[mcp]' krx-news-client-mcp
 ```
 
+<!-- mcp-configs:start -->
+<details>
+<summary>Claude Desktop, Cursor and VS Code setup</summary>
+
+All three need [uv](https://docs.astral.sh/uv/getting-started/installation/) installed (`uvx` fetches and runs the package). If Claude Desktop on macOS cannot find `uvx`, put the full path from `which uvx` in `"command"`.
+
+**Claude Desktop**: open `claude_desktop_config.json` via Settings → Developer → Edit Config (macOS `~/Library/Application Support/Claude/`, Windows `%APPDATA%\Claude\`). Save, then quit and reopen the app.
+
+```json
+{
+  "mcpServers": {
+    "krx-news": {
+      "command": "uvx",
+      "args": ["--from", "krx-news-client[mcp]", "krx-news-client-mcp"],
+      "env": { "DART_API_KEY": "your-key" }
+    }
+  }
+}
+```
+
+**Cursor**: put it in `~/.cursor/mcp.json` (all projects) or the project's `.cursor/mcp.json`.
+
+```json
+{
+  "mcpServers": {
+    "krx-news": {
+      "command": "uvx",
+      "args": ["--from", "krx-news-client[mcp]", "krx-news-client-mcp"],
+      "env": { "DART_API_KEY": "your-key" }
+    }
+  }
+}
+```
+
+**VS Code**: put it in the project's `.vscode/mcp.json`. VS Code asks for the key on first start and stores it, so it never sits in the file.
+
+```json
+{
+  "inputs": [
+    { "type": "promptString", "id": "dart-key", "description": "DART API key (opendart.fss.or.kr)", "password": true }
+  ],
+  "servers": {
+    "krx-news": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["--from", "krx-news-client[mcp]", "krx-news-client-mcp"],
+      "env": { "DART_API_KEY": "${input:dart-key}" }
+    }
+  }
+}
+```
+
+</details>
+<!-- mcp-configs:end -->
+
 | Tool | What it does |
 |---|---|
 | `recent_disclosures` | Filings by stock code or company name, title keyword (`유상증자`, `자기주식`, `공급계약`) or market; up to 10 years with a ticker, 7 days for the whole market |
