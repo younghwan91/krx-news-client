@@ -51,11 +51,12 @@ for a in get_news(limit=3):   # 키 없음 (연합뉴스 마켓+ RSS)
 | 함수 | 돌려주는 것 | 키 |
 |---|---|---|
 | `get_news(tickers=["005930"])` | 연합뉴스 섹션 최신 기사 | 없음 |
-| `get_disclosures(["005930"], keyword="자기주식", days=7)` | 최근 7일 이내 DART 공시(정정 공시는 기본으로 뺍니다) | `DART_API_KEY`([opendart.fss.or.kr](https://opendart.fss.or.kr/)에서 무료 발급) |
+| `get_disclosures(["삼성전자"], keyword="자기주식", days=365)` | DART 공시. 종목코드나 DART 회사명으로 거르고, 종목을 주면 최대 10년(전 종목은 7일)까지. 정정 공시는 기본으로 뺍니다 | `DART_API_KEY`([opendart.fss.or.kr](https://opendart.fss.or.kr/)에서 무료 발급) |
 | `read_disclosure("20261126000830")` | 접수번호의 공시 원문 텍스트 | `DART_API_KEY` |
 | `search_news("삼성전자", tickers=["005930"])` | 네이버 뉴스 검색 결과 | `NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET`([네이버 개발자 센터](https://developers.naver.com/apps/#/register)에서 "검색" API로 무료 발급) |
+| `find_company("현대자동차")` | 상장사의 종목코드·DART 고유번호 | `DART_API_KEY` |
 
-이 함수들은 부를 때마다 연결을 새로 엽니다. 폴링 루프처럼 여러 번 부르거나 백필을 돌릴 때는 비동기 클래스(`DartScraper`·`YonhapScraper`·`NaverNewsScraper`)를 씁니다(아래 [예제 갤러리](#예제-갤러리)).
+회사명은 DART의 정식 이름입니다. "현대차"처럼 줄인 이름을 넣으면 `현대자동차 (005380)` 같은 후보를 담아 `ValueError`가 납니다. 이 함수들은 부를 때마다 연결을 새로 엽니다. 폴링 루프처럼 여러 번 부르거나 백필을 돌릴 때는 비동기 클래스(`DartScraper`·`YonhapScraper`·`NaverNewsScraper`)를 씁니다(아래 [예제 갤러리](#예제-갤러리)).
 
 ## 터미널에서 바로
 
@@ -72,9 +73,10 @@ uvx krx-news-client watch -t 005930 000660  # 관심 종목의 새 기사·공�
 
 | 명령 | 하는 일 | 키 |
 |---|---|---|
-| `krx-news` (`news`) | 연합뉴스 섹션 최신 기사. `-t 005930`으로 종목만, `--json`으로 JSON | 없음 |
+| `krx-news` (`news`) | 연합뉴스 섹션 최신 기사. `-t 005930`으로 종목만, `--json`으로 JSON. `-t 삼성전자`처럼 회사명은 `DART_API_KEY`가 있을 때 | 없음 |
 | `krx-news watch` | 새 기사(60초마다)·공시(5분마다)를 처음 본 것만 찍습니다. `Ctrl+C`로 끝냅니다 | 공시는 `DART_API_KEY` |
 | `krx-news dart -k 자기주식` | 최근 공시를 종목·제목 키워드·시장으로 거릅니다. 정정 공시는 기본으로 뺍니다 | `DART_API_KEY` |
+| `krx-news dart -t 현대자동차 -d 365` | 한 종목의 1년치 공시. 종목을 주면 최대 10년까지 봅니다 | `DART_API_KEY` |
 | `krx-news doc 20261126000830` | 접수번호의 공시 원문을 태그 걷어낸 텍스트로 | `DART_API_KEY` |
 | `krx-news search 삼성전자` | 네이버 뉴스 검색, 원문 링크와 함께 | `NAVER_CLIENT_ID`·`_SECRET` |
 
@@ -90,7 +92,7 @@ claude mcp add krx-news -e DART_API_KEY=발급받은키 -- uvx --from 'krx-news-
 
 | 도구 | 하는 일 |
 |---|---|
-| `recent_disclosures` | 최근 0~7일 공시를 종목코드·제목 키워드(`유상증자`·`자기주식`·`공급계약`)·시장으로 거릅니다 |
+| `recent_disclosures` | 공시를 종목코드나 회사명·제목 키워드(`유상증자`·`자기주식`·`공급계약`)·시장으로 거릅니다. 종목을 주면 최대 10년, 전 종목은 7일까지 |
 | `read_disclosure` | 접수번호로 공시 원문 텍스트를 읽습니다(`max_chars`까지) |
 | 프롬프트 `disclosure_briefing` | 한 종목의 최근 주요 공시를 원문까지 읽고 건마다 세 줄로 정리합니다 |
 

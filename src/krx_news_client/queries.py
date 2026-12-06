@@ -6,8 +6,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 
+from krx_news_client.companies import check_ticker, load_companies, looks_like_code
 from krx_news_client.models.schemas import KST, Disclosure
 from krx_news_client.scrapers.dart import DartScraper
 from krx_news_client.scrapers.toss import normalize_stock_code
@@ -15,6 +17,19 @@ from krx_news_client.scrapers.toss import normalize_stock_code
 #: ``corp_code`` 없는 전체 시장 검색은 하루에도 수십 페이지다. 에이전트가 무심코
 #: 한 달치를 부르며 키 한도를 태우지 않게 막는다.
 MAX_DAYS = 7
+
+#: 종목을 이만큼까지 주면 회사별(``corp_code``)로 검색한다. 회사마다 보통 한 페이지라
+#: 전체 시장 스캔(하루 5~15페이지)보다 싸고, DART 의 3개월 기간 제한도 없다. 더 많으면
+#: 회사별 호출 수가 전체 스캔을 넘으므로 전체 시장을 받아 거른다.
+MAX_TICKERS_PER_COMPANY_SEARCH = 10
+
+#: 회사별 검색의 최대 기간(약 10년). DART 공시는 1999년부터 있다.
+MAX_COMPANY_DAYS = 3660
+
+_NAMES_NEED_KEY = (
+    "company names need DART_API_KEY to look up their codes (free at https://opendart.fss.or.kr/); "
+    "or pass 6-digit codes such as 005930"
+)
 
 MARKETS = {"kospi": "Y", "kosdaq": "K", "konex": "N", "etc": "E"}
 
@@ -36,10 +51,25 @@ def _market_code(market: str | None) -> str | None:
     return code
 
 
+async def ticker_codes(values: Sequence[str], dart: DartScraper | None) -> list[str]:
+    """종목코드·DART 회사명 → 6자리 종목코드(입력 순서, 중복 제거).
+
+    이름이 하나라도 있으면 DART 회사 목록이 필요하다(``dart`` 가 None 이면 ``ValueError``).
+    코드만이면 요청하지 않는다.
+    """
+    checked = [check_ticker(v) for v in values]
+    if all(looks_like_code(v) for v in checked):
+        return list(dict.fromkeys(checked))
+    if dart is None:
+        raise ValueError(_NAMES_NEED_KEY)
+    directory = await load_companies(dart)
+    return list(dict.fromkeys(directory.resolve(v).stock_code for v in checked))
+
+
 async def recent_disclosures(
     dart: DartScraper,
     *,
-    tickers: list[str] | None = None,
+    tickers: Sequence[str] | None = None,
     keyword: str | None = None,
     days: int = 1,
     market: str | None = None,
@@ -49,25 +79,46 @@ async def recent_disclosures(
     """최근 ``days`` 일(오늘 포함, KST) 공시를 걸러 최신 접수 순으로.
 
     Args:
-        tickers: 6자리 종목코드들. 비우면 전 종목.
+        tickers: 6자리 종목코드나 DART 회사명(``"삼성전자"``). 비우면 전 종목.
+            ``MAX_TICKERS_PER_COMPANY_SEARCH``(10)개까지는 회사별로 검색해 호출이 적고
+            기간을 ``MAX_COMPANY_DAYS``(약 10년)까지 늘릴 수 있다.
         keyword: 공시 제목에 들어 있어야 할 말(예: ``"유상증자"``, ``"자기주식"``).
-        days: 0 이면 오늘만, 1 이면 어제·오늘(``scrape_disclosures`` 기본과 같음),
-            최대 ``MAX_DAYS``. 전체 시장 검색이라 하루에 수십 호출이 든다.
+        days: 0 이면 오늘만, 1 이면 어제·오늘(``scrape_disclosures`` 기본과 같음).
+            전체 시장 검색(종목 없음 또는 10개 초과)은 하루에 수십 호출이 들어 최대
+            ``MAX_DAYS``(7).
         market: ``kospi``·``kosdaq``·``konex``·``etc`` 또는 DART 코드(Y·K·N·E).
         include_corrections: False 면 정정·첨부 공시를 뺀다.
         limit: 돌려줄 최대 건수. None 이면 전부.
     """
-    if not 0 <= days <= MAX_DAYS:
-        raise ValueError(f"days must be between 0 and {MAX_DAYS}, got {days}")
+    checked = [check_ticker(t) for t in tickers or []]  # 오타는 요청 전에
+    per_company = 0 < len(checked) <= MAX_TICKERS_PER_COMPANY_SEARCH
+    max_days = MAX_COMPANY_DAYS if per_company else MAX_DAYS
+    if not 0 <= days <= max_days:
+        scope = "per-company search" if per_company else (
+            f"whole-market search; pass up to {MAX_TICKERS_PER_COMPANY_SEARCH} tickers "
+            "for longer ranges"
+        )
+        raise ValueError(f"days must be between 0 and {max_days} ({scope}), got {days}")
     if limit is not None and limit < 1:
         raise ValueError(f"limit must be positive, got {limit}")
-    codes = {stock_code(t) for t in tickers or []}
+    corp_cls = _market_code(market)
     today = datetime.now(tz=KST)
-    items = await dart.scrape_disclosures(
-        bgn_de=(today - timedelta(days=days)).strftime("%Y%m%d"),
-        end_de=today.strftime("%Y%m%d"),
-        corp_cls=_market_code(market),
-    )
+    bgn_de = (today - timedelta(days=days)).strftime("%Y%m%d")
+    end_de = today.strftime("%Y%m%d")
+    if per_company:
+        directory = await load_companies(dart)
+        companies = list(dict.fromkeys(directory.resolve(t) for t in checked))
+        codes = {c.stock_code for c in companies}
+        by_no: dict[str, Disclosure] = {}
+        for company in companies:
+            for d in await dart.scrape_disclosures(
+                bgn_de=bgn_de, end_de=end_de, corp_cls=corp_cls, corp_code=company.corp_code
+            ):
+                by_no.setdefault(d.rcept_no, d)
+        items = list(by_no.values())
+    else:
+        codes = set(await ticker_codes(checked, dart))
+        items = await dart.scrape_disclosures(bgn_de=bgn_de, end_de=end_de, corp_cls=corp_cls)
     picked = [
         d
         for d in items

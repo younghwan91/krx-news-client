@@ -1,9 +1,17 @@
 """krx-news-client — 한국 주식시장 뉴스/공시 수집 클라이언트 라이브러리."""
 
+from krx_news_client.companies import CompanyDirectory
 from krx_news_client.dedup import Deduplicator
-from krx_news_client.easy import get_disclosures, get_news, read_disclosure, search_news
+from krx_news_client.easy import (
+    find_company,
+    get_disclosures,
+    get_news,
+    read_disclosure,
+    search_news,
+)
 from krx_news_client.models.schemas import (
     KST,
+    Company,
     Disclosure,
     DisclosureDocument,
     NewsArticle,
@@ -36,6 +44,8 @@ from krx_news_client.scrapers.yonhap import YonhapFeedError, YonhapScraper
 __all__ = [
     "KST",
     "BaseScraper",
+    "Company",
+    "CompanyDirectory",
     "DartAPIError",
     "DartQuotaExceededError",
     "DartScraper",
@@ -59,6 +69,7 @@ __all__ = [
     "quarter_ranges",
     "YonhapFeedError",
     "YonhapScraper",
+    "find_company",
     "get_disclosures",
     "get_news",
     "read_disclosure",

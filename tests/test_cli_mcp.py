@@ -14,6 +14,7 @@ from krx_news_client import DartScraper, Deduplicator, YonhapScraper
 from krx_news_client.cli import main, watch_once
 from krx_news_client.queries import disclosure_text, recent_disclosures, stock_code
 from krx_news_client.scrapers.base import BaseScraper
+from tests.conftest import CORP_CODE_URL, corp_code_zip
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 LIST_URL = re.compile(r"https://opendart\.fss\.or\.kr/api/list\.json.*")
@@ -63,6 +64,9 @@ def sources(httpx_mock, monkeypatch):
     httpx_mock.add_response(
         url=YNA_URL, content=(FIXTURES / "yonhap_market.xml").read_bytes(),
         is_reusable=True, is_optional=True,
+    )
+    httpx_mock.add_response(
+        url=CORP_CODE_URL, content=corp_code_zip(), is_reusable=True, is_optional=True
     )
     return httpx_mock
 
@@ -248,6 +252,28 @@ async def test_mcp_recent_and_read(server, sources):
     assert [r["rcept_no"] for r in rows] == ["20261126000003"]
     text = _payload(await server.call_tool("read_disclosure", {"rcept_no": rows[0]["rcept_no"]}))
     assert "100,000주" in json.dumps(text, ensure_ascii=False)
+
+
+async def test_mcp_recent_by_company_name_over_a_year(server, sources):
+    rows = _payload(
+        await server.call_tool("recent_disclosures", {"ticker": "삼성전자", "days": 365})
+    )
+    rows = rows.get("result", rows)
+    assert rows and {r["ticker"] for r in rows} == {"005930"}
+    params = sources.get_requests(url=LIST_URL)[-1].url.params
+    assert params["corp_code"] == "00126380"
+
+
+async def test_mcp_unknown_company_name_suggests(server, sources):
+    # 모델이 읽고 고쳐 부를 수 있게 후보 이름이 메시지에 들어가야 한다.
+    try:
+        result = await server.call_tool("recent_disclosures", {"ticker": "현대차"})
+    except Exception as e:  # noqa: BLE001 -- SDK 버전에 따라 오류 결과 또는 예외
+        message = str(e)
+    else:
+        assert result.is_error
+        message = json.dumps(result.model_dump(mode="json"), ensure_ascii=False)
+    assert "현대자동차 (005380)" in message
 
 
 async def test_mcp_missing_key_explains():

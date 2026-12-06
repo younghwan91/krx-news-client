@@ -11,9 +11,11 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from bs4 import BeautifulSoup
+from lxml import etree
 
 from krx_news_client.models.schemas import (
     KST,
+    Company,
     Disclosure,
     DisclosureDocument,
     NewsArticle,
@@ -91,6 +93,29 @@ def _html_to_text(markup: str) -> str:
     text = soup.get_text("\n")
     lines = (re.sub(r"[ \t\u00a0]+", " ", line).strip() for line in text.splitlines())
     return "\n".join(line for line in lines if line)
+
+
+def parse_corp_code_xml(content: bytes) -> list[Company]:
+    """``corpCode.xml`` zip(또는 압축을 푼 XML) → 상장사(종목코드가 있는 곳)만."""
+    if content[:2] == b"PK":
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            content = archive.read(archive.namelist()[0])
+    # 30MB 라 huge_tree 가 필요하다. 대신 엔티티 확장은 끈다(엔티티 폭탄 방지).
+    parser = etree.XMLParser(huge_tree=True, resolve_entities=False, no_network=True)
+    companies: list[Company] = []
+    for element in etree.fromstring(content, parser=parser).iter("list"):
+        row = {child.tag: (child.text or "").strip() for child in element}
+        if row.get("stock_code"):
+            companies.append(
+                Company(
+                    corp_code=row.get("corp_code", ""),
+                    name=row.get("corp_name", ""),
+                    stock_code=row["stock_code"],
+                    eng_name=row.get("corp_eng_name", ""),
+                    modify_date=row.get("modify_date", ""),
+                )
+            )
+    return companies
 
 
 def _decode(raw: bytes) -> str:
@@ -172,6 +197,7 @@ class DartScraper(BaseScraper):
         corp_cls: str | None = None,
         page_no: int = 1,
         page_count: int = 100,
+        corp_code: str | None = None,
     ) -> dict[str, Any]:
         """공시검색(``list.json``) 한 페이지, 원본 JSON 그대로.
 
@@ -195,6 +221,9 @@ class DartScraper(BaseScraper):
             }
             if corp_cls:
                 params["corp_cls"] = corp_cls
+            if corp_code:
+                # 회사 하나로 좁히면 DART 의 3개월 기간 제한이 없다(2026-12-06 확인: 10년도 000).
+                params["corp_code"] = corp_code
 
             resp = await self.fetch(f"{self.base_url}/list.json", params=params)
             data: dict[str, Any] = resp.json()
@@ -266,37 +295,56 @@ class DartScraper(BaseScraper):
                 )
         return rows
 
-    async def fetch_document(self, rcept_no: str) -> list[DisclosureDocument]:
-        """공시 원문(``document.xml``). 접수번호 하나에 파일이 여럿일 수 있다.
+    async def fetch_companies(self) -> list[Company]:
+        """DART 고유번호 목록(``corpCode.xml``)의 **상장사**만.
 
-        DART 는 성공 시 zip 을, 실패 시 ``<result><status>`` XML 을 준다. 없는
-        접수번호(013)는 빈 리스트, 한도 초과(020)는 다음 키로 넘기고, 그 외
-        상태는 ``DartAPIError``.
+        한 번에 zip 약 3.6MB(XML 30MB, 회사 12만 곳 중 상장 약 4천 곳, 2026-12-06 확인)를
+        받는다. 반복 조회는 ``krx_news_client.companies.load_companies`` 가 하루 동안
+        메모리에 두고 쓴다. 엄격 경로다: 한도 초과는 다음 키, 그 외 오류는 ``DartAPIError``.
+        """
+        content = await self._fetch_zip(f"{self.base_url}/corpCode.xml", {}, "corpCode")
+        if content is None:
+            raise DartAPIError("DART corpCode error: 013 no data")
+        return parse_corp_code_xml(content)
+
+    async def _fetch_zip(self, url: str, params: dict[str, str], what: str) -> bytes | None:
+        """zip 을 주는 DART API 공통 처리. 데이터 없음(013)은 None.
+
+        DART 는 성공 시 zip 을, 실패 시 ``<result><status>`` XML 을 준다. 한도 초과(020)는
+        다음 키로 넘기고, 키가 다 차면 ``DartQuotaExceededError``, 그 외 상태는 ``DartAPIError``.
         """
         if not self.api_keys:
             raise DartQuotaExceededError("no DART API key configured")
 
         last_message = ""
         for _ in range(len(self.api_keys)):
-            resp = await self.fetch(
-                f"{self.base_url}/document.xml",
-                params={"crtfc_key": self._next_key(), "rcept_no": rcept_no},
-            )
+            resp = await self.fetch(url, params={"crtfc_key": self._next_key(), **params})
             content = resp.content
             if content[:2] == b"PK":
-                return self._unzip_document(rcept_no, content)
+                return content
             status_match = re.search(rb"<status>(\d+)</status>", content)
             message_match = re.search(rb"<message>(.*?)</message>", content, re.S)
             status = status_match.group(1).decode() if status_match else "?"
             message = _decode(message_match.group(1)) if message_match else ""
             last_message = f"{status} {message}"
             if status == _NO_DATA:
-                return []
+                return None
             if status != QUOTA_EXHAUSTED_STATUS:
-                raise DartAPIError(f"DART document error: {last_message}")
+                raise DartAPIError(f"DART {what} error: {last_message}")
         raise DartQuotaExceededError(
             f"all {len(self.api_keys)} configured DART key(s) exhausted daily quota: {last_message}"
         )
+
+    async def fetch_document(self, rcept_no: str) -> list[DisclosureDocument]:
+        """공시 원문(``document.xml``). 접수번호 하나에 파일이 여럿일 수 있다.
+
+        없는 접수번호(013)는 빈 리스트, 한도 초과(020)는 다음 키로 넘기고, 그 외
+        상태는 ``DartAPIError``.
+        """
+        content = await self._fetch_zip(
+            f"{self.base_url}/document.xml", {"rcept_no": rcept_no}, "document"
+        )
+        return [] if content is None else self._unzip_document(rcept_no, content)
 
     @staticmethod
     def _unzip_document(rcept_no: str, content: bytes) -> list[DisclosureDocument]:
@@ -322,6 +370,7 @@ class DartScraper(BaseScraper):
         bgn_de: str | None = None,
         end_de: str | None = None,
         corp_cls: str | None = None,
+        corp_code: str | None = None,
     ) -> list[Disclosure]:
         """Fetch disclosures for a date range, mapped to the ``Disclosure`` model.
 
@@ -333,6 +382,8 @@ class DartScraper(BaseScraper):
             corp_cls: DART's listing-market filter (``Y``=KOSPI, ``K``=KOSDAQ,
                 ``N``=KONEX, ``E``=기타). ``None`` fetches all markets, matching
                 DART's own default when the param is absent.
+            corp_code: DART 고유번호(8자리)로 한 회사만. 이때는 DART 의 3개월 기간
+                제한이 없다. ``Company.corp_code`` 에서 얻는다.
 
         Unlike ``search_disclosures``/``search_disclosures_all``, a non-quota
         API error (``DartAPIError``) is logged and ends the fetch early
@@ -358,7 +409,8 @@ class DartScraper(BaseScraper):
         while True:
             try:
                 payload = await self.search_disclosures(
-                    bgn_de=bgn_de, end_de=end_de, corp_cls=corp_cls, page_no=page
+                    bgn_de=bgn_de, end_de=end_de, corp_cls=corp_cls, page_no=page,
+                    corp_code=corp_code,
                 )
             except DartQuotaExceededError:
                 raise

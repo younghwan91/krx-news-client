@@ -51,11 +51,12 @@ Runs as-is in a script or in Jupyter. It prints the latest Yonhap Market+ articl
 | Function | Returns | Key |
 |---|---|---|
 | `get_news(tickers=["005930"])` | Latest Yonhap section articles | none |
-| `get_disclosures(["005930"], keyword="자기주식", days=7)` | DART filings from the last 7 days (corrections left out by default) | `DART_API_KEY` (free at [opendart.fss.or.kr](https://opendart.fss.or.kr/)) |
+| `get_disclosures(["삼성전자"], keyword="자기주식", days=365)` | DART filings by stock code or DART company name; up to 10 years with tickers, 7 days for the whole market. Corrections left out by default | `DART_API_KEY` (free at [opendart.fss.or.kr](https://opendart.fss.or.kr/)) |
 | `read_disclosure("20261126000830")` | Filing text for a receipt number | `DART_API_KEY` |
 | `search_news("삼성전자", tickers=["005930"])` | Naver news search results | `NAVER_CLIENT_ID` and `NAVER_CLIENT_SECRET` (free from the [Naver Developers console](https://developers.naver.com/apps/#/register) with the "Search" API enabled) |
+| `find_company("현대자동차")` | A listed company's stock code and DART corp code | `DART_API_KEY` |
 
-Each call opens a fresh connection. For polling loops or backfills, use the async classes (`DartScraper`, `YonhapScraper`, `NaverNewsScraper`) instead; see the [examples gallery](#examples-gallery).
+Company names are DART's formal Korean names. A short form such as "현대차" raises `ValueError` listing candidates such as `현대자동차 (005380)`. Each call opens a fresh connection. For polling loops or backfills, use the async classes (`DartScraper`, `YonhapScraper`, `NaverNewsScraper`) instead; see the [examples gallery](#examples-gallery).
 
 ## In Your Terminal
 
@@ -72,9 +73,10 @@ After `pip install krx-news-client` (0.6.0 or later) the same command is `krx-ne
 
 | Command | What it does | Key |
 |---|---|---|
-| `krx-news` (`news`) | Latest Yonhap section articles. `-t 005930` for one stock, `--json` for JSON | none |
+| `krx-news` (`news`) | Latest Yonhap section articles. `-t 005930` for one stock, `--json` for JSON. Company names such as `-t 삼성전자` need `DART_API_KEY` | none |
 | `krx-news watch` | Prints only unseen articles (every 60 s) and filings (every 5 min). `Ctrl+C` to stop | filings need `DART_API_KEY` |
 | `krx-news dart -k 자기주식` | Recent filings by stock, title keyword or market. Correction filings are left out by default | `DART_API_KEY` |
+| `krx-news dart -t 현대자동차 -d 365` | One company's filings for a year; up to 10 years with tickers | `DART_API_KEY` |
 | `krx-news doc 20261126000830` | The filing document for a receipt number, as plain text | `DART_API_KEY` |
 | `krx-news search 삼성전자` | Naver news search, with source links | `NAVER_CLIENT_ID`, `_SECRET` |
 
@@ -90,7 +92,7 @@ claude mcp add krx-news -e DART_API_KEY=your-key -- uvx --from 'krx-news-client[
 
 | Tool | What it does |
 |---|---|
-| `recent_disclosures` | Filings from the last 0-7 days, by stock code, title keyword (`유상증자`, `자기주식`, `공급계약`) or market |
+| `recent_disclosures` | Filings by stock code or company name, title keyword (`유상증자`, `자기주식`, `공급계약`) or market; up to 10 years with a ticker, 7 days for the whole market |
 | `read_disclosure` | The filing text for a receipt number (up to `max_chars`) |
 | prompt `disclosure_briefing` | Reads one company's recent major filings and sums up each in three lines |
 

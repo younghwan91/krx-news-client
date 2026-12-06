@@ -4,7 +4,7 @@
 
     krx-news                          # 연합뉴스 마켓+ 최신 기사 (키 없음)
     krx-news news --ticker 005930     # 관심 종목 기사만
-    krx-news watch --ticker 005930    # 새 기사·공시가 뜰 때마다 한 줄씩 (Ctrl+C 로 끝)
+    krx-news watch -t 삼성전자 000660   # 새 기사·공시가 뜰 때마다 한 줄씩 (Ctrl+C 로 끝)
     krx-news dart --keyword 유상증자   # 최근 공시 (DART_API_KEY)
     krx-news doc 20261125000001       # 공시 원문 텍스트
     krx-news search 삼성전자           # 네이버 뉴스 검색 (NAVER_CLIENT_ID/SECRET)
@@ -27,11 +27,13 @@ from krx_news_client.dedup import Deduplicator
 from krx_news_client.models.schemas import KST, Disclosure, NewsArticle
 from krx_news_client.queries import (
     MARKETS,
+    MAX_COMPANY_DAYS,
     MAX_DAYS,
+    MAX_TICKERS_PER_COMPANY_SEARCH,
     disclosure_row,
     disclosure_text,
     recent_disclosures,
-    stock_code,
+    ticker_codes,
 )
 from krx_news_client.scrapers.dart import DartAPIError, DartQuotaExceededError, DartScraper
 from krx_news_client.scrapers.naver import NaverAPIError, NaverNewsScraper
@@ -112,8 +114,20 @@ def _dart_from_env() -> DartScraper:
         raise SystemExit(f"krx-news: {_DART_KEY_HELP}") from e
 
 
+async def _codes(values: Sequence[str]) -> list[str]:
+    """``-t`` 값(종목코드·회사명) → 6자리 코드. 이름은 DART 회사 목록으로 푼다(키 있을 때)."""
+    if not values:
+        return []
+    dart = DartScraper.from_env() if os.environ.get("DART_API_KEY") else None
+    try:
+        return await ticker_codes(values, dart)
+    finally:
+        if dart is not None:
+            await dart.close()
+
+
 async def _cmd_news(args: argparse.Namespace, out: TextIO) -> int:
-    codes = {stock_code(t) for t in args.ticker}
+    codes = set(await _codes(args.ticker))
     async with YonhapScraper() as yna:
         articles = await yna.scrape_news(args.feed or ["market"])
     if codes:
@@ -161,7 +175,7 @@ async def _cmd_doc(args: argparse.Namespace, out: TextIO) -> int:
 
 
 async def _cmd_search(args: argparse.Namespace, out: TextIO) -> int:
-    tickers = [stock_code(t) for t in args.ticker] or None
+    tickers = await _codes(args.ticker) or None
     async with NaverNewsScraper.from_env() as naver:
         articles = await naver.search_news(args.query, limit=args.limit, tickers=tickers)
     if args.json:
@@ -202,7 +216,7 @@ async def _cmd_watch(args: argparse.Namespace, out: TextIO) -> int:
         raise SystemExit(
             f"krx-news: --dart-interval must be at least {MIN_DART_INTERVAL} seconds"
         )
-    codes = {stock_code(t) for t in args.ticker}
+    codes = set(await _codes(args.ticker))
     style = _Style(out)
     dart = None
     if os.environ.get("DART_API_KEY"):
@@ -252,14 +266,15 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "한국 증시 뉴스·DART 공시를 터미널에서. 인자 없이 실행하면 연합뉴스 마켓+ 최신 기사."
         ),
-        epilog="예: krx-news watch --ticker 005930 000660   |   krx-news dart --keyword 자기주식",
+        epilog="예: krx-news watch -t 삼성전자 000660   |   krx-news dart -t 현대자동차 -d 90",
     )
     parser.add_argument("--version", action="version", version=f"krx-news {_version()}")
     sub = parser.add_subparsers(dest="command")
 
     def ticker_arg(p: argparse.ArgumentParser) -> None:
         p.add_argument("--ticker", "-t", nargs="+", default=[], metavar="CODE",
-                       help="6자리 종목코드(여럿 가능), 예: 005930")
+                       help="6자리 종목코드나 DART 회사명(여럿 가능), 예: 005930 삼성전자. "
+                            "회사명은 DART_API_KEY 가 있어야 풉니다")
 
     def common(p: argparse.ArgumentParser, limit: int) -> None:
         p.add_argument("--limit", "-n", type=int, default=limit, help=f"최대 건수 (기본 {limit})")
@@ -284,7 +299,9 @@ def build_parser() -> argparse.ArgumentParser:
     ticker_arg(dart)
     dart.add_argument("--keyword", "-k", help="제목 키워드, 예: 유상증자·자기주식·공급계약")
     dart.add_argument("--days", "-d", type=int, default=1,
-                      help=f"최근 며칠 (0=오늘만, 최대 {MAX_DAYS}, 기본 1=어제·오늘)")
+                      help=f"최근 며칠 (0=오늘만, 기본 1=어제·오늘). 전 종목은 최대 {MAX_DAYS}, "
+                           f"종목을 {MAX_TICKERS_PER_COMPANY_SEARCH}개까지 주면 최대 "
+                           f"{MAX_COMPANY_DAYS}")
     dart.add_argument("--market", "-m", choices=sorted(MARKETS), help="시장")
     dart.add_argument("--corrections", action="store_true", help="정정·첨부 공시도 포함")
     common(dart, 30)
