@@ -348,9 +348,11 @@ krx-news-client 전체 감사 결과와 수정 계획이다. 구조는 [ARCHITEC
 
 | 순서 | 등급 | ID | 위치 | 요지 | PR |
 |---|---|---|---|---|---|
-| 1 | Critical | C1 | `pyproject.toml:27-32`, `schemas.py:9` | Windows `tzdata` 의존성 + Windows import 스모크 CI | `fix/audit-critical-high` |
-| 2 | High | H1 | `queries.py:114-121`, `dart.py:420-426`, `cli.py:239` | 한 번 부르는 DART 조회는 엄격, `watch` 만 관용 | `fix/audit-critical-high` |
-| 3 | High | H2 | `cli.py:159`, `cli.py:399-409` | `news` 엄격 + 외부 오류 종료 코드 1, httpx 오류 처리 | `fix/audit-critical-high` |
+| 1 | Critical | C1 | `pyproject.toml:27-32`, `schemas.py:9` | Windows `tzdata` 의존성 + Windows import 스모크 CI | **완료 #44** |
+| 2 | High | H1 | `queries.py:114-121`, `dart.py:420-426`, `cli.py:239` | 한 번 부르는 DART 조회는 엄격, `watch` 만 관용 | **완료 #44** |
+| 3 | High | H2 | `cli.py:159`, `cli.py:399-409` | `news` 엄격 + 외부 오류 종료 코드 1, httpx 오류 처리 | **완료 #44** |
+| 3a | Medium | M4 | `cli.py:239`, `:265-284` | `watch` 가 DART 오류에 루프째 죽는다(6절) | 다음 |
+| 3b | Medium | M5 | `easy.py:60`, `:90`, `:122` | 문자열 하나를 `tickers` 로 주면 글자로 쪼개진다(6절) | 다음 |
 | 4 | Medium | S1 | `cli.py:125-134` | CSV 수식 주입 방지 | 다음 |
 | 5 | Medium | M2 | `dart.py:107`, `:234`, `:357` | 비JSON·깨진 zip → `DartAPIError` | 다음 |
 | 6 | Medium | M1 | `dart.py:83` | `quarter_ranges` 역순 기간 → `ValueError` | 다음 |
@@ -359,3 +361,41 @@ krx-news-client 전체 감사 결과와 수정 계획이다. 구조는 [ARCHITEC
 | 9 | Medium | P2·P3 | `dart.py:103-123`, `:352-370` | 스트리밍 파싱·`to_thread`·압축 해제 상한 | 다음 |
 | 10 | Low | L1–L5, P5–P8, S2–S4 | 위 각 절 | 경계·위생 | 묶어서 |
 | 11 | Low | 데드 코드 | 4절 | 정리 | `refactor/type-hints-and-docstrings` |
+
+## 6. 파일별 리뷰에서 추가로 나온 것
+
+[docs/code_reviews/](docs/code_reviews/README.md) 의 파일별 리뷰(기준 커밋 `ed3ccab`)가 위 목록 밖에서 찾은 것이다. 줄 번호는 `ed3ccab` 기준이다.
+
+### [Medium] M4. `watch` 가 DART 오류 한 번에 뉴스 폴링까지 멈춘다 (CONFIRMED)
+
+- 위치: `src/krx_news_client/cli.py:239`, `:265-284`.
+- 원인: `watch` 는 종목을 주면 회사별 경로를 탄다. 이 경로는 하루에 한 번 회사 목록(`corpCode.xml`)을 다시 받는데, 이 요청은 엄격 경로라 예외가 그대로 올라온다. `DartQuotaExceededError` 도 마찬가지다. `watch` 루프에는 이 예외를 잡는 곳이 없다.
+- 시나리오: 장중에 DART 가 잠깐 503 을 낸다. 그러면 `krx-news watch -t 005930` 전체가 트레이스백으로 끝나고, 키가 없어도 되는 뉴스 폴링까지 함께 멈춘다.
+- 수정: 루프 안에서 DART 부분만 `try` 로 감싼다. 오류는 한 줄로 알리고 다음 DART 주기에 다시 시도한다.
+
+### [Medium] M5. 문자열 하나를 `tickers` 로 주면 글자 단위로 쪼개진다 (CONFIRMED)
+
+- 위치: `src/krx_news_client/easy.py:60`, `:90`, `:122`, `src/krx_news_client/scrapers/naver.py:170`, `:243`.
+- 시나리오:
+  - `get_news(tickers="005930")` 는 `[]` 를 돌려준다(조용한 0건).
+  - `get_disclosures("005930")` 는 `'0'` 에 대한 엉뚱한 오류를 낸다.
+  - `search_news(..., tickers="005930")` 는 기사마다 `['0','0','5','9','3']` 을 붙인다.
+- 수정: `isinstance(tickers, str)` 이면 `[tickers]` 로 감싼다. `get_news` 의 종목도 `check_ticker` 로 정규화한다(`A101000`·`5930` 처리).
+
+### [Medium] M6. 전 종목 경로가 접수번호 중복을 걷어내지 않는다 (PLAUSIBLE)
+
+- 위치: `src/krx_news_client/queries.py:121`.
+- 원인: 회사별 경로는 `rcept_no` 로 중복을 없애는데(`:117`), 전 종목 경로는 그러지 않는다.
+- 시나리오: 페이지를 넘기는 사이 새 공시가 접수되면, 다음 페이지로 밀린 공시가 두 번 나온다.
+- 수정: 두 경로 모두 `rcept_no` 로 모은다.
+
+### [Low] 그 밖
+
+- `src/krx_news_client/scrapers/naver.py:186-191`, `:210`: `limit` 을 1,099 까지 받지만 `start` 가 1001 이 되면 루프가 끝나, 실제로는 최대 1,000건이다. README·docstring 의 1,099 와 어긋난다.
+- `src/krx_news_client/scrapers/dart.py:430`, `:448-449`: DART 가 `corp_name`·`stock_code` 를 JSON `null` 로 주면 `Disclosure` 검증이 `try` 밖에서 실패한다. 관용 경로 전체가 멈춘다.
+- `src/krx_news_client/scrapers/dart.py:184-187`: 키 회전 커서가 인스턴스 공용이다. 한 인스턴스를 `asyncio.gather` 로 동시에 쓰면 살아 있는 키가 있어도 한도 초과로 끝날 수 있다. 라이브러리 안에서는 순차 호출뿐이다.
+- `src/krx_news_client/queries.py:157`: `disclosure_row` 가 날짜를 KST 로 바꾸지 않고 뽑는다. DB 에서 UTC 로 읽어 온 값이면 하루 앞 날짜가 나온다.
+- `src/krx_news_client/models/schemas.py:64`, `:81`: 모델이 시간대 없는(naive) datetime 을 받는다. 9시간 밀림(86cc785)과 같은 종류의 위험이다.
+- `src/krx_news_client/dedup.py:66-67`: 한 번에 `max_size` 보다 큰 묶음이 오면, 같은 항목을 폴링 때마다 새것으로 낸다.
+- `src/krx_news_client/mcp_server.py:100`, `:131`: `limit`·`max_chars` 에 상한이 없다.
+- `src/krx_news_client/doctor.py:133`: `find_spec("mcp")` 는 mcp 2.x 인지까지는 보지 않는다.
