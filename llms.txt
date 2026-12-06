@@ -28,6 +28,7 @@ Rules for writing code against this library:
 - [Guide (한국어)](https://raw.githubusercontent.com/younghwan91/krx-news-client/main/docs/guide.md): detailed usage, design background, Toss API caveats, response fields, structure
 - [Guide (English)](https://raw.githubusercontent.com/younghwan91/krx-news-client/main/docs/guide.en.md): the same, in English
 - [Comparison with other approaches](https://raw.githubusercontent.com/younghwan91/krx-news-client/main/docs/comparison.md): direct OpenDART calls, Naver, pykrx and FinanceDataReader: scope and code side by side
+- [DART filing title glossary (English)](https://raw.githubusercontent.com/younghwan91/krx-news-client/main/docs/glossary.en.md): Korean title keywords to pass as `keyword` (e.g. buyback = 자기주식, rights offering = 유상증자), with English meanings and the correction markers
 - [Example: basic usage](https://raw.githubusercontent.com/younghwan91/krx-news-client/main/examples/basic_usage.py): latest Yonhap news
 - [Example: stock alert](https://raw.githubusercontent.com/younghwan91/krx-news-client/main/examples/stock_alert.py): polling alert for a watch list
 - [Example: filings to CSV](https://raw.githubusercontent.com/younghwan91/krx-news-client/main/examples/filings_to_csv.py): a year of one company's DART filings, by company name, saved as an Excel-friendly CSV (UTF-8 with BOM)

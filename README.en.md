@@ -311,6 +311,7 @@ Module call flows and the external API specs are in [ARCHITECTURE.md](ARCHITECTU
 | [Guide](docs/guide.en.md) | Sync functions and DataFrames, company-name lookup, detailed Yonhap, Naver, DART and Toss usage, design rationale, response fields, architecture |
 | [Architecture](ARCHITECTURE.md) | Module dependencies, call flows, external API, environment and error model specs (Korean) |
 | [Comparison](docs/comparison.en.md) | Scope and code compared with calling OpenDART directly, Naver, pykrx and FinanceDataReader |
+| [Filing title glossary](docs/glossary.en.md) | Common Korean DART filing title keywords to pass as `keyword` or `-k`, with English meanings, and the correction markers |
 | [Examples](examples/) | Basic usage and stock alert polling examples, plus `filings_to_csv.py`, which saves a year of one company's filings as an Excel-friendly CSV |
 | [Changelog](CHANGELOG.md) | Release history |
 
