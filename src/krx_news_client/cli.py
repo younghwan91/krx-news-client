@@ -23,6 +23,7 @@ import json
 import os
 import sys
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any, TextIO
 
 import httpx
@@ -350,12 +351,38 @@ async def _cmd_news(args: argparse.Namespace, out: TextIO) -> int:
     return 0
 
 
+def _days_since(since: str) -> int:
+    """``--since YYYY-MM-DD`` 를 그날부터 오늘(KST)까지의 날짜 수로 바꾼다.
+
+    ``recent_disclosures`` 의 ``days`` 로 넘긴다. 기간 상한(전 종목 7일, 종목을 주면
+    3660일)은 ``recent_disclosures`` 가 검사한다.
+
+    Args:
+        since: ``YYYY-MM-DD`` 형식의 시작일.
+
+    Returns:
+        오늘(KST)에서 ``since`` 를 뺀 날짜 수. 오늘이면 0.
+
+    Raises:
+        ValueError: 형식이 틀렸거나 미래 날짜일 때.
+    """
+    try:
+        start = datetime.strptime(since, "%Y-%m-%d").date()
+    except ValueError:
+        raise ValueError(f"--since must be a date like 2026-01-01, got {since!r}") from None
+    today = datetime.now(tz=KST).date()
+    if start > today:
+        raise ValueError(f"--since {start} is in the future (today is {today} KST)")
+    return (today - start).days
+
+
 async def _cmd_dart(args: argparse.Namespace, out: TextIO) -> int:
     """``krx-news dart``: 최근 DART 공시를 최신 접수 순으로 보여 준다.
 
     Args:
-        args: 파싱한 인자(``ticker``·``keyword``·``days``·``market``·
-            ``corrections``·``limit``·``json``·``csv``).
+        args: 파싱한 인자(``ticker``·``keyword``·``days``·``since``·``market``·
+            ``corrections``·``limit``·``json``·``csv``). ``days``·``since`` 를 둘 다
+            안 주면 ``days=1``(어제·오늘).
         out: 출력 스트림.
 
     Returns:
@@ -363,17 +390,23 @@ async def _cmd_dart(args: argparse.Namespace, out: TextIO) -> int:
 
     Raises:
         SystemExit: DART 키가 없을 때(``_dart_from_env``).
-        ValueError: 잘못된 종목·기간·시장·건수.
+        ValueError: 잘못된 종목·기간(``--since`` 형식·미래 날짜 포함)·시장·건수.
         DartAPIError: DART 가 오류 상태를 돌려줬을 때.
         DartQuotaExceededError: 모든 키가 하루 한도를 넘었을 때.
         httpx.HTTPError: 재시도 뒤에도 DART 요청이 실패했을 때.
     """
+    if args.since is not None:
+        days = _days_since(args.since)  # 키 확인보다 먼저 -- 날짜 오타는 키가 없어도 알린다
+    else:
+        # --days 기본값(1)은 여기서 채운다. argparse 기본값으로 두면 Python 3.11 에서
+        # `-d 1 --since ...` 가 상호 배타 검사를 빠져나간다(기본값과 같은 값은 "안 준 것"으로 본다).
+        days = 1 if args.days is None else args.days
     async with _dart_from_env() as dart:
         items = await recent_disclosures(
             dart,
             tickers=args.ticker,
             keyword=args.keyword,
-            days=args.days,
+            days=days,
             market=args.market,
             include_corrections=args.corrections,
             limit=args.limit,
@@ -640,10 +673,13 @@ def build_parser() -> argparse.ArgumentParser:
     dart = sub.add_parser("dart", help="최근 DART 공시 (DART_API_KEY)")
     ticker_arg(dart)
     dart.add_argument("--keyword", "-k", help="제목 키워드, 예: 유상증자·자기주식·공급계약")
-    dart.add_argument("--days", "-d", type=int, default=1,
-                      help=f"최근 며칠 (0=오늘만, 기본 1=어제·오늘). 전 종목은 최대 {MAX_DAYS}, "
-                           f"종목을 {MAX_TICKERS_PER_COMPANY_SEARCH}개까지 주면 최대 "
-                           f"{MAX_COMPANY_DAYS}")
+    period = dart.add_mutually_exclusive_group()
+    period.add_argument("--days", "-d", type=int, default=None,
+                        help=f"최근 며칠 (0=오늘만, 기본 1=어제·오늘). 전 종목은 최대 {MAX_DAYS}, "
+                             f"종목을 {MAX_TICKERS_PER_COMPANY_SEARCH}개까지 주면 최대 "
+                             f"{MAX_COMPANY_DAYS}")
+    period.add_argument("--since", metavar="YYYY-MM-DD",
+                        help="이 날짜(KST)부터 오늘까지, 예: 2026-01-01. --days 와 함께 못 씀")
     dart.add_argument("--market", "-m", choices=sorted(MARKETS), help="시장")
     dart.add_argument("--corrections", action="store_true", help="정정·첨부 공시도 포함")
     common(dart, "dart")
