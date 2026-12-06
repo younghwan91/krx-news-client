@@ -19,7 +19,12 @@ from datetime import datetime
 from typing import TextIO
 
 from krx_news_client.models.schemas import KST
-from krx_news_client.scrapers.dart import DartAPIError, DartQuotaExceededError, DartScraper
+from krx_news_client.scrapers.dart import (
+    DEFAULT_KEY_ENV,
+    DartAPIError,
+    DartQuotaExceededError,
+    DartScraper,
+)
 from krx_news_client.scrapers.naver import NaverAPIError, NaverNewsScraper
 from krx_news_client.scrapers.yonhap import YonhapScraper
 
@@ -132,40 +137,50 @@ async def _check_yonhap(report: _Report) -> None:
 
 
 async def _check_dart(report: _Report, env: Mapping[str, str], platform: str) -> None:
-    """DART 키로 오늘 공시 목록 한 건을 요청해 본다.
+    """DART 키마다(``DART_API_KEY``·``_2``·``_3``) 오늘 공시 목록 한 건을 요청해 본다.
 
-    키가 없으면 ``SKIP`` 과 발급·설정 안내, 한도 소진·DART 거절·연결 실패는
-    각각 ``FAIL`` 로 남긴다. 예외는 밖으로 내보내지 않는다.
+    실제 호출은 키를 번갈아 쓰므로 예비 키 하나만 틀려도 두 번에 한 번 실패한다.
+    그래서 키를 하나씩 따로 확인하고, 키가 여럿이면 줄마다 "키 1"·"키 2" 로
+    보인다(키 값은 찍지 않는다). 키가 없으면 ``SKIP`` 과 발급·설정 안내, 한도
+    소진·DART 거절·연결 실패는 각각 ``FAIL`` 과 고칠 환경변수 이름으로 남긴다.
+    예외는 밖으로 내보내지 않는다.
 
     Args:
         report: 결과를 쓸 보고서.
         env: 키를 읽을 환경변수.
         platform: 설정 안내를 고를 OS 이름(``key_setup_hint`` 참고).
     """
-    try:
-        dart = DartScraper.from_env(env=env)
-    except ValueError:
+    keys = [
+        (name, value)
+        for name in DEFAULT_KEY_ENV
+        if (value := str(env.get(name) or "").strip())
+    ]
+    if not keys:
         report.line(
             SKIP, "DART 키", "설정 안 됨 (공시·원문·회사명 검색에 필요)",
             f"발급: {DART_SIGNUP}\n" + key_setup_hint(["DART_API_KEY"], platform=platform),
         )
         return
     today = datetime.now(tz=KST).strftime("%Y%m%d")
-    try:
-        async with dart:
-            await dart.search_disclosures(bgn_de=today, end_de=today, page_count=1)
-    except DartQuotaExceededError as e:
-        report.line(FAIL, "DART 키", f"오늘 호출 한도(키당 2만 건)를 다 썼습니다: {e}",
-                    "내일 다시 쓰거나 DART_API_KEY_2 에 두 번째 키를 넣으세요.")
-        return
-    except DartAPIError as e:
-        report.line(FAIL, "DART 키", f"DART 가 거절했습니다: {e}",
-                    f"키를 다시 확인하세요: {DART_SIGNUP}")
-        return
-    except Exception as e:  # noqa: BLE001
-        report.line(FAIL, "DART 키", f"DART 에 닿지 못했습니다: {e}")
-        return
-    report.line(OK, "DART 키", f"동작합니다 (키 {len(dart.api_keys)}개)")
+    for number, (name, key) in enumerate(keys, start=1):
+        label = "DART 키" if len(keys) == 1 else f"DART 키 {number}"
+        try:
+            async with DartScraper(key) as dart:
+                await dart.search_disclosures(bgn_de=today, end_de=today, page_count=1)
+        except DartQuotaExceededError as e:
+            spare = "" if len(keys) > 1 else " 또는 DART_API_KEY_2 에 두 번째 키를 넣으세요"
+            report.line(FAIL, label, f"{name}: 오늘 호출 한도(키당 2만 건)를 다 썼습니다: {e}",
+                        f"내일 다시 쓰세요{spare}.")
+            continue
+        except DartAPIError as e:
+            report.line(FAIL, label, f"{name}: DART 가 거절했습니다: {e}",
+                        f"{name} 값을 다시 확인하세요: {DART_SIGNUP}")
+            continue
+        except Exception as e:  # noqa: BLE001
+            report.line(FAIL, label, f"{name}: DART 에 닿지 못했습니다: {e}")
+            continue
+        message = f"동작합니다 (키 {len(keys)}개)" if len(keys) == 1 else f"{name} 동작합니다"
+        report.line(OK, label, message)
 
 
 async def _check_naver(report: _Report, env: Mapping[str, str], platform: str) -> None:
