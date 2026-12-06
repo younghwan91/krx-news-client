@@ -20,7 +20,7 @@ from collections.abc import Iterable
 
 from krx_news_client.models.schemas import Company
 from krx_news_client.scrapers.dart import DartScraper, parse_corp_code_xml
-from krx_news_client.scrapers.toss import normalize_stock_code
+from krx_news_client.scrapers.toss import is_stock_code, normalize_stock_code
 
 #: 회사 목록을 다시 받기 전까지 쓰는 시간(초). 상장·사명 변경은 하루 단위면 충분하다.
 CACHE_SECONDS = 24 * 60 * 60
@@ -54,8 +54,7 @@ def looks_like_code(value: str) -> bool:
     Returns:
         정규화한 값이 숫자로 시작하는 ASCII 영숫자 6자리면 True.
     """
-    code = normalize_stock_code(value)
-    return len(code) == 6 and code.isascii() and code.isalnum() and code[0].isdigit()
+    return is_stock_code(value)
 
 
 def check_ticker(value: str) -> str:

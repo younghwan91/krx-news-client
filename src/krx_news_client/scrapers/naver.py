@@ -32,6 +32,7 @@ import httpx
 
 from krx_news_client.models.schemas import KST, NewsArticle, NewsCategory, NewsSource
 from krx_news_client.scrapers.base import LIBRARY_USER_AGENT, BaseScraper
+from krx_news_client.scrapers.toss import is_stock_code, normalize_stock_code, ticker_list
 from krx_news_client.scrapers.yonhap import extract_tickers
 
 NEWS_SEARCH_URL = "https://openapi.naver.com/v1/search/news.json"
@@ -237,7 +238,7 @@ class NaverNewsScraper(BaseScraper):
         limit: int = 100,
         sort: str = "date",
         since: date | datetime | None = None,
-        tickers: Sequence[str] | None = None,
+        tickers: str | Sequence[str] | None = None,
         category: NewsCategory = NewsCategory.STOCK,
     ) -> list[NewsArticle]:
         """검색어 하나로 최대 ``limit`` 건. 결과는 최신순(``sort="date"``) 또는 정확도순.
@@ -249,9 +250,9 @@ class NaverNewsScraper(BaseScraper):
             sort: ``"date"``(최신순) 또는 ``"sim"``(정확도순).
             since: 이 시각 이후 기사만(``date`` 면 그날 00:00 KST). ``sort="date"`` 일
                 때 한 페이지가 통째로 이보다 오래됐으면 더 넘기지 않는다.
-            tickers: 결과에 붙일 종목코드(예: ``["005930"]``). 비우면 제목·요약의
-                ``회사명[005930]`` 표기에서만 뽑는다 -- 검색어 결과가 그 종목 기사라는
-                보장이 없어서 자동으로 붙이지 않는다.
+            tickers: 결과에 붙일 종목코드(예: ``"005930"`` 또는 ``["005930"]``, ``A`` 접두
+                허용). 비우면 제목·요약의 ``회사명[005930]`` 표기에서만 뽑는다 --
+                검색어 결과가 그 종목 기사라는 보장이 없어서 자동으로 붙이지 않는다.
             category: 결과 기사에 붙일 카테고리(기본 ``NewsCategory.STOCK``).
 
         Returns:
@@ -259,12 +260,17 @@ class NaverNewsScraper(BaseScraper):
             내림차순.
 
         Raises:
-            ValueError: ``limit`` 이 1~1099 밖이거나 ``search_news_page`` 의 인자 검사에
-                걸렸다(빈 검색어, 모르는 ``sort``).
+            ValueError: ``limit`` 이 1~1099 밖, ``tickers`` 에 6자리 종목코드가 아닌 값이
+                있거나 ``search_news_page`` 의 인자 검사에 걸렸다(빈 검색어, 모르는
+                ``sort``).
             NaverAPIError: 네이버가 오류를 줬다(``search_news_page``).
         """
         if not 1 <= limit <= MAX_START + MAX_DISPLAY - 1:
             raise ValueError(f"limit must be 1..{MAX_START + MAX_DISPLAY - 1} (got {limit})")
+        codes = [normalize_stock_code(t) for t in ticker_list(tickers)]
+        bad = [t for t in codes if not is_stock_code(t)]
+        if bad:  # 이름은 기사에 붙일 수 없다 -- 조용히 틀린 tickers 를 만들지 않는다
+            raise ValueError(f"tickers must be 6-character KRX codes like 005930, got {bad}")
         since_at = _since_to_datetime(since)
         by_id: dict[str, NewsArticle] = {}
         start = 1
@@ -273,7 +279,7 @@ class NaverNewsScraper(BaseScraper):
             payload = await self.search_news_page(query, display=display, start=start, sort=sort)
             items = payload["items"]
             parsed = [
-                a for item in items if (a := self._parse_item(item, category, tickers)) is not None
+                a for item in items if (a := self._parse_item(item, category, codes)) is not None
             ]
             for article in parsed:
                 if since_at is None or article.published_at >= since_at:

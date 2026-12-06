@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from krx_news_client.companies import check_ticker, load_companies, looks_like_code
 from krx_news_client.models.schemas import KST, Disclosure
 from krx_news_client.scrapers.dart import DartScraper
-from krx_news_client.scrapers.toss import normalize_stock_code
+from krx_news_client.scrapers.toss import normalize_stock_code, ticker_list
 
 #: ``corp_code`` 없는 전체 시장 검색은 하루에도 수십 페이지다. 에이전트가 무심코
 #: 한 달치를 부르며 키 한도를 태우지 않게 막는다.
@@ -72,14 +72,17 @@ def _market_code(market: str | None) -> str | None:
     return code
 
 
-async def ticker_codes(values: Sequence[str], dart: DartScraper | None) -> list[str]:
+async def ticker_codes(
+    values: str | Sequence[str], dart: DartScraper | None
+) -> list[str]:
     """종목코드·DART 회사명 → 6자리 종목코드(입력 순서, 중복 제거).
 
     이름이 하나라도 있으면 DART 회사 목록이 필요하다(``dart`` 가 None 이면 ``ValueError``).
     코드만이면 요청하지 않는다.
 
     Args:
-        values: 종목코드(``005930``·``A005930``) 또는 DART 정식 회사명.
+        values: 종목코드(``005930``·``A005930``) 또는 DART 정식 회사명. 하나면 문자열로
+            줘도 된다(글자 단위로 쪼개지 않는다).
         dart: 이름을 풀 때 회사 목록을 받을 스크레이퍼. 코드만 줄 때는 None 이어도 된다.
 
     Returns:
@@ -91,7 +94,7 @@ async def ticker_codes(values: Sequence[str], dart: DartScraper | None) -> list[
         DartAPIError: 회사 목록을 받다가 DART 가 오류를 줬다.
         DartQuotaExceededError: 회사 목록을 받다가 모든 키의 일한도가 찼다.
     """
-    checked = [check_ticker(v) for v in values]
+    checked = [check_ticker(v) for v in ticker_list(values)]
     if all(looks_like_code(v) for v in checked):
         return list(dict.fromkeys(checked))
     if dart is None:
@@ -103,7 +106,7 @@ async def ticker_codes(values: Sequence[str], dart: DartScraper | None) -> list[
 async def recent_disclosures(
     dart: DartScraper,
     *,
-    tickers: Sequence[str] | None = None,
+    tickers: str | Sequence[str] | None = None,
     keyword: str | None = None,
     days: int = 1,
     market: str | None = None,
@@ -115,7 +118,8 @@ async def recent_disclosures(
 
     Args:
         dart: 요청에 쓸 DART 스크레이퍼(키 포함).
-        tickers: 6자리 종목코드나 DART 회사명(``"삼성전자"``). 비우면 전 종목.
+        tickers: 6자리 종목코드나 DART 회사명(``"삼성전자"``), 하나면 문자열도 된다. 비우면
+            전 종목.
             ``MAX_TICKERS_PER_COMPANY_SEARCH``(10)개까지는 회사별로 검색해 호출이 적고
             기간을 ``MAX_COMPANY_DAYS``(약 10년)까지 늘릴 수 있다.
         keyword: 공시 제목에 들어 있어야 할 말(예: ``"유상증자"``, ``"자기주식"``).
@@ -142,7 +146,7 @@ async def recent_disclosures(
         DartQuotaExceededError: 모든 키의 일한도가 찼다(``strict`` 와 상관없이).
         httpx.HTTPStatusError: ``strict=True`` 이고 HTTP 오류가 났다.
     """
-    checked = [check_ticker(t) for t in tickers or []]  # 오타는 요청 전에
+    checked = [check_ticker(t) for t in ticker_list(tickers)]  # 오타는 요청 전에
     per_company = 0 < len(checked) <= MAX_TICKERS_PER_COMPANY_SEARCH
     max_days = MAX_COMPANY_DAYS if per_company else MAX_DAYS
     if not 0 <= days <= max_days:
