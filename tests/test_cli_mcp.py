@@ -335,3 +335,24 @@ def test_readme_carries_mcp_registry_name():
     # MCP 레지스트리는 PyPI README 에서 이 줄을 찾아 패키지 소유를 확인한다.
     name = json.loads((ROOT / "server.json").read_text())["name"]
     assert f"mcp-name: {name}" in (ROOT / "README.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("readme", ["README.md", "README.en.md"])
+def test_readme_mcp_client_configs_run_the_real_entry_point(readme):
+    # Claude Desktop·Cursor·VS Code 설정을 그대로 복사해 쓰므로, JSON 이 깨지거나 명령 이름이
+    # 패키지와 어긋나면 사용자는 "서버가 안 뜬다"만 보게 된다.
+    import tomllib
+
+    text = (ROOT / readme).read_text(encoding="utf-8")
+    section = text[text.index("<!-- mcp-configs:start -->"):text.index("<!-- mcp-configs:end -->")]
+    blocks = re.findall(r"```json\n(.*?)```", section, re.S)
+    assert len(blocks) >= 3
+    scripts = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["scripts"]
+    for block in blocks:
+        config = json.loads(block)
+        servers = config.get("mcpServers") or config.get("servers")
+        server = servers["krx-news"]
+        assert server["command"] == "uvx"
+        assert server["args"] == ["--from", "krx-news-client[mcp]", "krx-news-client-mcp"]
+        assert server["args"][-1] in scripts
+        assert "DART_API_KEY" in server["env"]
