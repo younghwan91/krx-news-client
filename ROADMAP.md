@@ -44,7 +44,7 @@
 | 입력 경계 | 6절 | MCP `limit`·`max_chars` 에 상한이 없다 | `mcp_server.py` |
 | 동시성 | 6절 | 키 회전 커서(`_key_cursor`)를 인스턴스가 공유한다. `gather` 로 동시에 쓰면 한도 초과로 오판할 수 있다 | `scrapers/dart.py` `_next_key` |
 | 성능 | P5–P8 | 회사별 조회를 하나씩 기다린다. 회사 목록 첫 로드가 겹칠 수 있다. MCP 가 호출마다 클라이언트를 새로 연다. `_suggest` 가 색인을 다시 만든다. 네이버 `sim` 정렬에는 조기 종료가 없다 | `queries.py`, `companies.py`, `mcp_server.py`, `scrapers/naver.py` |
-| 보안·CI 위생 | S2–S4 | `.gitignore` 가 `.env.*` 를 막지 않는다. `ci.yml` 에 `permissions` 가 없다. `publish.yml` 은 태그·버전 일치를 검사하지 않고, 배포 전 테스트가 없으며, 액션 ref 가 움직인다. `hashlib.md5` 에 `usedforsecurity=False` 가 없다(FIPS) | `.gitignore`, `.github/workflows/`, `scrapers/base.py` |
+| 보안·CI 위생 | S2–S4 | `.gitignore` 가 `.env.*` 를 막지 않는다. `ci.yml` 에 `permissions` 가 없다(#50 이 `contents: read` 를 더한다). `publish.yml` 은 태그·버전 일치를 검사하지 않고, 배포 전 테스트가 없으며, 액션 ref 가 움직인다. `hashlib.md5` 에 `usedforsecurity=False` 가 없다(FIPS) | `.gitignore`, `.github/workflows/`, `scrapers/base.py` |
 | 데드 코드 | 4절 | 중복 구현을 한 곳으로 모은다: `_since_to_datetime`, `parse_pub_date`=`parse_rss_date`, `_TAG_RE`. `mcp_types` import 는 `mcp.types` 로 바꾼다. scripts 의 `SERIES` 와 `--with numpy` 도 정리한다 | `scrapers/toss.py`, `scrapers/naver.py`, `scrapers/yonhap.py`, `mcp_server.py`, `scripts/` |
 | 점검 | 6절 | `doctor` 가 mcp 2.x 인지까지는 보지 않는다 | `doctor.py` |
 
