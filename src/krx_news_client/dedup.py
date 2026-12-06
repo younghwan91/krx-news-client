@@ -13,6 +13,7 @@ from collections.abc import Callable, Hashable, Iterable
 from typing import Generic, TypeVar
 
 from krx_news_client.models.schemas import Disclosure, NewsArticle
+from krx_news_client.settings import CACHE
 
 T = TypeVar("T")
 
@@ -48,7 +49,7 @@ class Deduplicator(Generic[T]):
     def __init__(
         self,
         key: Callable[[T], Hashable] = default_key,  # type: ignore[assignment]
-        max_size: int = 50_000,
+        max_size: int = CACHE.dedup_max_size,
     ) -> None:
         """빈 기록으로 시작한다.
 

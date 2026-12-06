@@ -21,7 +21,6 @@
 from __future__ import annotations
 
 import html
-import os
 import re
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime
@@ -34,10 +33,12 @@ from krx_news_client.models.schemas import KST, NewsArticle, NewsCategory, NewsS
 from krx_news_client.scrapers.base import LIBRARY_USER_AGENT, BaseScraper
 from krx_news_client.scrapers.toss import is_stock_code, normalize_stock_code, ticker_list
 from krx_news_client.scrapers.yonhap import extract_tickers
+from krx_news_client.settings import NAVER_CLIENT_ID_ENV, NAVER_CLIENT_SECRET_ENV, Settings
 
 NEWS_SEARCH_URL = "https://openapi.naver.com/v1/search/news.json"
-CLIENT_ID_ENV = "NAVER_CLIENT_ID"
-CLIENT_SECRET_ENV = "NAVER_CLIENT_SECRET"
+#: 하위호환 별칭. 정의는 ``settings.NAVER_CLIENT_ID_ENV``·``NAVER_CLIENT_SECRET_ENV``.
+CLIENT_ID_ENV = NAVER_CLIENT_ID_ENV
+CLIENT_SECRET_ENV = NAVER_CLIENT_SECRET_ENV
 MAX_DISPLAY = 100
 MAX_START = 1000
 SORTS = ("date", "sim")
@@ -174,9 +175,8 @@ class NaverNewsScraper(BaseScraper):
             NaverKeyMissingError: 둘 중 하나라도 없거나 비었다. 메시지에 빠진 변수 이름과
                 발급 방법이 있다.
         """
-        source = os.environ if env is None else env
-        client_id = str(source.get(CLIENT_ID_ENV) or "").strip()
-        client_secret = str(source.get(CLIENT_SECRET_ENV) or "").strip()
+        settings = Settings.from_env(env)
+        client_id, client_secret = settings.naver_client_id, settings.naver_client_secret
         missing = [
             name
             for name, value in ((CLIENT_ID_ENV, client_id), (CLIENT_SECRET_ENV, client_secret))

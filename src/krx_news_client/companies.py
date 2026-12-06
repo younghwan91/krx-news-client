@@ -21,9 +21,11 @@ from collections.abc import Iterable
 from krx_news_client.models.schemas import Company
 from krx_news_client.scrapers.dart import DartScraper, parse_corp_code_xml
 from krx_news_client.scrapers.toss import is_stock_code, normalize_stock_code
+from krx_news_client.settings import CACHE
 
 #: 회사 목록을 다시 받기 전까지 쓰는 시간(초). 상장·사명 변경은 하루 단위면 충분하다.
-CACHE_SECONDS = 24 * 60 * 60
+#: 정의는 ``settings.CACHE.company_cache_seconds``; 이 이름은 하위호환 별칭이다.
+CACHE_SECONDS = CACHE.company_cache_seconds
 
 _cache: dict[str, tuple[float, CompanyDirectory]] = {}
 

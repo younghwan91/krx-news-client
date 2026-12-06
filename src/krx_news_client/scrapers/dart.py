@@ -4,7 +4,6 @@ import asyncio
 import calendar
 import io
 import logging
-import os
 import re
 import warnings
 import zipfile
@@ -28,13 +27,15 @@ from krx_news_client.models.schemas import (
 )
 from krx_news_client.redact import install_log_masking
 from krx_news_client.scrapers.base import BaseScraper
+from krx_news_client.settings import DART_KEY_ENV, read_env_values
 
 logger = logging.getLogger(__name__)
 
 DETAIL_URL = "https://dart.fss.or.kr/dsaf001/main.do?rcept_no={rcept_no}"
 
 #: ``from_env`` 가 순서대로 읽는 환경변수(scalp-it ``adapters/dart.py`` 와 같은 이름).
-DEFAULT_KEY_ENV = ("DART_API_KEY", "DART_API_KEY_2", "DART_API_KEY_3")
+#: 정의는 ``settings.DART_KEY_ENV``; 이 이름은 하위호환 별칭이다.
+DEFAULT_KEY_ENV = DART_KEY_ENV
 
 #: ``corp_code`` 없이 list.json 을 부르면 검색기간이 **달력 3개월**로 제한된다
 #: (``100 corp_code가 없는 경우 검색기간은 3개월만 가능합니다``). 90일 고정으로
@@ -344,9 +345,7 @@ class DartScraper(BaseScraper):
         Raises:
             ValueError: 설정된 키가 하나도 없다.
         """
-        source = os.environ if env is None else env
-        keys = [str(source.get(name) or "").strip() for name in names]
-        keys = [k for k in keys if k]
+        keys = list(read_env_values(names, env))
         if not keys:
             raise ValueError(
                 f"DART API key not configured (checked: {', '.join(names)}). "

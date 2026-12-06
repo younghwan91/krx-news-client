@@ -19,6 +19,7 @@ from krx_news_client.models.schemas import (
     NewsSource,
 )
 from krx_news_client.redact import scrub_exception
+from krx_news_client.settings import HTTP
 
 logger = logging.getLogger(__name__)
 
@@ -96,10 +97,11 @@ class BaseScraper(ABC):
 
     source: NewsSource
     base_url: str
-    min_delay: float = 0.5
-    max_delay: float = 2.0
-    timeout: float = 15.0
-    max_retries: int = 3
+    # 기본값은 ``settings.HTTP``. 하위 클래스·인스턴스가 덮어쓸 수 있게 클래스 속성으로 둔다.
+    min_delay: float = HTTP.min_delay
+    max_delay: float = HTTP.max_delay
+    timeout: float = HTTP.timeout
+    max_retries: int = HTTP.max_retries
     #: 소스별 기본 헤더(User-Agent 외). 하위 클래스가 덮어쓴다.
     default_headers: dict[str, str] = {}
 
@@ -247,7 +249,7 @@ class BaseScraper(ABC):
                 status = e.response.status_code
                 if not _is_retryable_status(status) or attempt == self.max_retries:
                     raise
-                wait = min(60, 2**attempt * 5) if status == 429 else 2**attempt
+                wait = HTTP.retry_wait(attempt, status)
                 logger.warning(
                     "%s: HTTP %d on %s, retry %d/%d in %ds",
                     self.source.value, status, method, attempt, self.max_retries, wait,
@@ -261,7 +263,7 @@ class BaseScraper(ABC):
                     "%s: Request error: %s, retry %d/%d",
                     self.source.value, e, attempt, self.max_retries,
                 )
-                await asyncio.sleep(2**attempt)
+                await asyncio.sleep(HTTP.retry_wait(attempt))
 
         raise RuntimeError(f"Failed after {self.max_retries} retries")
 

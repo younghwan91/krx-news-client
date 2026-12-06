@@ -23,6 +23,7 @@ from krx_news_client.scrapers.dart import DartScraper
 from krx_news_client.scrapers.naver import NaverNewsScraper
 from krx_news_client.scrapers.toss import ticker_list
 from krx_news_client.scrapers.yonhap import DEFAULT_FEEDS, YonhapScraper
+from krx_news_client.settings import QUERY_LIMITS
 
 T = TypeVar("T")
 
@@ -222,7 +223,12 @@ def get_disclosures(
     return _run(fetch())
 
 
-def read_disclosure(rcept_no: str, *, max_chars: int = 8000, api_key: str | None = None) -> str:
+def read_disclosure(
+    rcept_no: str,
+    *,
+    max_chars: int = QUERY_LIMITS.default_max_chars,
+    api_key: str | None = None,
+) -> str:
     """접수번호(14자리)의 공시 원문을 태그 걷어낸 텍스트로, ``max_chars`` 에서 자른다.
 
     접수번호는 ``Disclosure.rcept_no`` 나 공시 URL 끝에 있다. 없는 번호면 ``ValueError``.
