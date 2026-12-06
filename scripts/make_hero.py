@@ -236,11 +236,11 @@ def main() -> None:
     args = ap.parse_args()
 
     if args.from_json:
-        data = json.loads(DATA.read_text())
+        data = json.loads(DATA.read_text(encoding="utf-8"))
     else:
         data = collect()
         DATA.parent.mkdir(parents=True, exist_ok=True)
-        DATA.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n")
+        DATA.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         logging.info("saved %s (%d items)", DATA, len(data["items"]))
 
     paths = render_both(draw_factory(data), out_dir=str(ROOT / "docs" / "images"), name="hero",
