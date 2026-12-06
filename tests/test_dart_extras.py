@@ -293,3 +293,23 @@ class TestKeyNeverLogged:
             "url 'https://x/document.xml?crtfc_key=***'"
         )
         assert mask_secrets("no key here") == "no key here"
+
+
+async def test_fetch_document_xml_body_raises_no_parser_warning(httpx_mock):
+    # DART 원문은 XML(dart4.xsd)이다. HTML 파서로 읽는 건 의도라(태그를 걷어낸 텍스트만 필요)
+    # bs4 의 XMLParsedAsHTMLWarning 이 read_disclosure 마다 화면을 덮으면 안 된다.
+    import warnings
+
+    body = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        "<DOCUMENT><BODY><P>배당 결정</P></BODY></DOCUMENT>"
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("20261029800391.xml", body.encode())
+    httpx_mock.add_response(content=buffer.getvalue())
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        async with DartScraper("k") as dart:
+            [doc] = await dart.fetch_document("20261029800391")
+    assert doc.text == "배당 결정"

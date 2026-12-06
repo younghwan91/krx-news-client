@@ -5,12 +5,13 @@ import io
 import logging
 import os
 import re
+import warnings
 import zipfile
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 from lxml import etree
 
 from krx_news_client.models.schemas import (
@@ -87,7 +88,11 @@ def quarter_ranges(start: str, end: str) -> list[tuple[str, str]]:
 
 
 def _html_to_text(markup: str) -> str:
-    soup = BeautifulSoup(markup, "lxml")
+    # 원문은 XML(dart4.xsd)이지만 태그를 걷어낸 텍스트만 필요해 HTML 파서로 읽는다(깨진
+    # 마크업에 관대하다). bs4 가 매번 XMLParsedAsHTMLWarning 을 찍지 않게 이 경고만 끈다.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", XMLParsedAsHTMLWarning)
+        soup = BeautifulSoup(markup, "lxml")
     for tag in soup(["style", "script", "head"]):
         tag.decompose()
     text = soup.get_text("\n")
