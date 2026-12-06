@@ -64,6 +64,9 @@
 
 ### Fixed
 
+- **`quarter_ranges` 가 역순 기간에 조용히 0건이던 문제(#56).** `search_disclosures_range(bgn_de="20261231",
+  end_de="20260101")` 처럼 시작일이 종료일보다 늦으면 요청 없이 `[]` 를 돌려줘 백필이 그 기간을 "공시 없음"으로
+  적재했다. 이제 요청 전에 `ValueError("start … is after end …")` 를 낸다. 같은 날은 지금처럼 구간 하나다.
 - **DART 점검 페이지·깨진 zip 이 엉뚱한 예외로 나오던 문제(#55).** `list.json` 이 JSON 대신 점검 안내 HTML 을
   주면 `JSONDecodeError`(= `ValueError`)가 나서 CLI 는 "잘못된 인자"처럼 종료 코드 2, MCP 는 인자를 고치라는
   신호를 줬다. 잘린 zip 은 `BadZipFile`, 빈 회사 목록 zip 은 `IndexError` 트레이스백이었다. 이제 모두

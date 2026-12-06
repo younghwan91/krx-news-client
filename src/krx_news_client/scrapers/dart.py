@@ -92,13 +92,17 @@ def quarter_ranges(start: str, end: str) -> list[tuple[str, str]]:
 
     Returns:
         ``(구간 시작, 구간 끝)`` ``YYYYMMDD`` 쌍의 목록. 구간은 이어지고 겹치지
-        않는다. ``start > end`` 면 빈 목록.
+        않는다.
 
     Raises:
-        ValueError: ``start``·``end`` 가 ``YYYYMMDD`` 형식이 아니다.
+        ValueError: ``start``·``end`` 가 ``YYYYMMDD`` 형식이 아니거나 ``start`` 가
+            ``end`` 보다 늦다(빈 목록을 돌려주면 백필이 그 기간을 "공시 없음"으로
+            적재한다).
     """
     cursor = datetime.strptime(start, "%Y%m%d").date()
     finish = datetime.strptime(end, "%Y%m%d").date()
+    if cursor > finish:
+        raise ValueError(f"start {start} is after end {end}")
     ranges: list[tuple[str, str]] = []
     while cursor <= finish:
         stop = min(_add_months(cursor, MAX_SPAN_MONTHS) - timedelta(days=1), finish)
@@ -455,7 +459,8 @@ class DartScraper(BaseScraper):
             구간 순, 같은 구간 안에서는 ``corp_cls`` 순으로 이은 원본 dict 목록.
 
         Raises:
-            ValueError: ``bgn_de``·``end_de`` 가 ``YYYYMMDD`` 형식이 아니다.
+            ValueError: ``bgn_de``·``end_de`` 가 ``YYYYMMDD`` 형식이 아니거나 시작일이
+                종료일보다 늦다(요청 전에).
             DartQuotaExceededError: 키가 없거나 모든 키가 일한도(020)를 소진했다.
             DartAPIError: 000·013·020 외의 상태.
             httpx.HTTPStatusError: HTTP 오류(재시도 후).
