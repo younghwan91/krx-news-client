@@ -64,6 +64,10 @@
 
 ### Fixed
 
+- **`watch` 가 DART 오류 한 번에 멈추던 문제(#52).** 회사 목록(`corpCode.xml`) 조회 실패·DART 점검·HTTP 오류·
+  하루 한도 초과가 트레이스백으로 명령 전체를 끝내 키 없이도 되는 연합뉴스 폴링까지 멈췄다. 이제 stderr 에 한 줄
+  알리고 다음 `--dart-interval` 에 다시 시도한다. 한도 초과면 그 KST 날짜 동안 공시를 쉬고 뉴스만 계속한다.
+  `watch_once(..., dart_errors=[])` 로 오류를 받아 볼 수 있다(주지 않으면 지금처럼 올린다).
 - **Windows 에서 import 가 실패하던 문제.** `KST = ZoneInfo("Asia/Seoul")` 는 Windows 에서 `tzdata` 패키지가
   있어야 하는데 의존성에 없었다(선택 설치 pandas 만 끌어왔다). pandas 없이 설치하면 `import krx_news_client`·
   `uvx krx-news-client`·MCP 서버가 `ZoneInfoNotFoundError` 로 멈췄다. Windows 에서만 `tzdata` 를 설치하게
