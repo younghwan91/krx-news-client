@@ -53,7 +53,9 @@ src/krx_news_client/
   dedup.py           폴링용 Deduplicator (LRU, 기본 50,000 키)
   redact.py          DART 키(crtfc_key) 를 로그·예외 메시지에서 가림
   frame.py           to_dataframe (pandas 선택 설치)
+  settings.py        환경변수 이름·Settings.from_env·HTTP/조회/watch/캐시 기본값 (frozen dataclass, 의존 없음)
   models/schemas.py  pydantic 모델·Enum·KST·is_correction
+  models/payloads.py 모듈 경계의 dict 모양(TypedDict): DART list.json 원본, DisclosureRow
   scrapers/base.py   BaseScraper: 루프별 httpx 클라이언트, throttle, 재시도, id 해시
   scrapers/dart.py   DartScraper: list.json·corpCode.xml·document.xml, 키 회전
   scrapers/naver.py  NaverNewsScraper: 네이버 뉴스 검색 공식 API

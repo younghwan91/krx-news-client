@@ -27,6 +27,7 @@ from krx_news_client.scrapers.dart import (
 )
 from krx_news_client.scrapers.naver import NaverAPIError, NaverNewsScraper
 from krx_news_client.scrapers.yonhap import YonhapScraper
+from krx_news_client.settings import DART_API_KEY_ENV, NAVER_KEY_ENV, Settings
 
 DART_SIGNUP = "https://opendart.fss.or.kr/ (회원가입 → 인증키 신청, 무료)"
 NAVER_SIGNUP = 'https://developers.naver.com/apps/#/register ("검색" API 선택, 무료)'
@@ -158,7 +159,7 @@ async def _check_dart(report: _Report, env: Mapping[str, str], platform: str) ->
     if not keys:
         report.line(
             SKIP, "DART 키", "설정 안 됨 (공시·원문·회사명 검색에 필요)",
-            f"발급: {DART_SIGNUP}\n" + key_setup_hint(["DART_API_KEY"], platform=platform),
+            f"발급: {DART_SIGNUP}\n" + key_setup_hint([DART_API_KEY_ENV], platform=platform),
         )
         return
     today = datetime.now(tz=KST).strftime("%Y%m%d")
@@ -194,8 +195,8 @@ async def _check_naver(report: _Report, env: Mapping[str, str], platform: str) -
         env: 키를 읽을 환경변수.
         platform: 설정 안내를 고를 OS 이름(``key_setup_hint`` 참고).
     """
-    names = ["NAVER_CLIENT_ID", "NAVER_CLIENT_SECRET"]
-    if not all(str(env.get(n) or "").strip() for n in names):
+    names = list(NAVER_KEY_ENV)
+    if not Settings.from_env(env).has_naver_keys:
         report.line(
             SKIP, "네이버 검색 키", "설정 안 됨 (krx-news search·search_news 에 필요)",
             f"발급: {NAVER_SIGNUP}\n" + key_setup_hint(names, platform=platform),

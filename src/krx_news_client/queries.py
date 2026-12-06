@@ -8,23 +8,28 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime, timedelta
+from typing import cast
 
 from krx_news_client.companies import check_ticker, load_companies, looks_like_code
+from krx_news_client.models.payloads import DisclosureRow
 from krx_news_client.models.schemas import KST, Company, Disclosure
 from krx_news_client.scrapers.dart import DartScraper
 from krx_news_client.scrapers.toss import normalize_stock_code, ticker_list
+from krx_news_client.settings import QUERY_LIMITS
+
+# 아래 한도의 정의는 ``settings.QUERY_LIMITS`` 다. 모듈 상수는 하위호환 별칭이다.
 
 #: ``corp_code`` 없는 전체 시장 검색은 하루에도 수십 페이지다. 에이전트가 무심코
 #: 한 달치를 부르며 키 한도를 태우지 않게 막는다.
-MAX_DAYS = 7
+MAX_DAYS = QUERY_LIMITS.max_days
 
 #: 종목을 이만큼까지 주면 회사별(``corp_code``)로 검색한다. 회사마다 보통 한 페이지라
 #: 전체 시장 스캔(하루 5~15페이지)보다 싸고, DART 의 3개월 기간 제한도 없다. 더 많으면
 #: 회사별 호출 수가 전체 스캔을 넘으므로 전체 시장을 받아 거른다.
-MAX_TICKERS_PER_COMPANY_SEARCH = 10
+MAX_TICKERS_PER_COMPANY_SEARCH = QUERY_LIMITS.max_tickers_per_company_search
 
 #: 회사별 검색의 최대 기간(약 10년). DART 공시는 1999년부터 있다.
-MAX_COMPANY_DAYS = 3660
+MAX_COMPANY_DAYS = QUERY_LIMITS.max_company_days
 
 _NAMES_NEED_KEY = (
     "company names need DART_API_KEY to look up their codes (free at https://opendart.fss.or.kr/); "
@@ -228,7 +233,9 @@ async def recent_disclosures(
     return picked if limit is None else picked[:limit]
 
 
-async def disclosure_text(dart: DartScraper, rcept_no: str, *, max_chars: int = 8000) -> str:
+async def disclosure_text(
+    dart: DartScraper, rcept_no: str, *, max_chars: int = QUERY_LIMITS.default_max_chars
+) -> str:
     """접수번호의 원문 파일들을 태그 걷어낸 텍스트 하나로, ``max_chars`` 에서 자른다.
 
     없는 접수번호면 ``ValueError`` -- 빈 문자열을 "본문 없음"으로 오해하지 않게 한다.
@@ -261,15 +268,15 @@ async def disclosure_text(dart: DartScraper, rcept_no: str, *, max_chars: int = 
     return text
 
 
-def disclosure_row(d: Disclosure) -> dict[str, str | bool]:
-    """에이전트·JSON 출력용 납작한 dict. 날짜는 접수일(KST).
+def to_disclosure_row(d: Disclosure) -> DisclosureRow:
+    """에이전트·JSON 출력용 납작한 행(``DisclosureRow``). 날짜는 접수일(KST).
 
     Args:
         d: 바꿀 공시.
 
     Returns:
         ``rcept_no``·``date``(``YYYY-MM-DD``)·``company``·``ticker``·``title``(공백 접음)·
-        ``market``·``is_correction``·``url`` 키를 가진 dict.
+        ``market``·``is_correction``·``url`` 키를 가진 ``DisclosureRow``.
     """
     return {
         "rcept_no": d.rcept_no,
@@ -282,3 +289,18 @@ def disclosure_row(d: Disclosure) -> dict[str, str | bool]:
         "is_correction": d.is_correction,
         "url": d.url,
     }
+
+
+def disclosure_row(d: Disclosure) -> dict[str, str | bool]:
+    """``to_disclosure_row`` 와 같은 값을 예전 반환 타입(``dict[str, str | bool]``)으로.
+
+    기존 호출부(CLI·MCP·소비자)의 타입 표기를 깨지 않으려고 남긴다. 새 코드는
+    ``to_disclosure_row`` 로 ``DisclosureRow`` 를 받는다.
+
+    Args:
+        d: 바꿀 공시.
+
+    Returns:
+        ``to_disclosure_row(d)`` 와 같은 키·값의 dict.
+    """
+    return cast("dict[str, str | bool]", to_disclosure_row(d))

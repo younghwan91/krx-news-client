@@ -31,6 +31,7 @@ from krx_news_client.queries import (
     recent_disclosures,
 )
 from krx_news_client.scrapers.dart import DartAPIError, DartQuotaExceededError, DartScraper
+from krx_news_client.settings import DART_API_KEY_ENV, QUERY_LIMITS
 
 if TYPE_CHECKING:
     # 타입 표기 전용. 실제 import 는 build_server 안에서 한다(mcp 는 선택 설치).
@@ -48,8 +49,8 @@ _INSTRUCTIONS = f"""\
 """
 
 _MISSING_KEY = (
-    "DART_API_KEY is not set. Get a free key at https://opendart.fss.or.kr/ and add it to "
-    "this server's env in your MCP client config."
+    f"{DART_API_KEY_ENV} is not set. Get a free key at https://opendart.fss.or.kr/ and add it "
+    "to this server's env in your MCP client config."
 )
 
 
@@ -192,7 +193,9 @@ def build_server(
 
     @server.tool(title="공시 원문 읽기", annotations=read_only)
     @expected_errors
-    async def read_disclosure(rcept_no: str, max_chars: int = 8000) -> str:
+    async def read_disclosure(
+        rcept_no: str, max_chars: int = QUERY_LIMITS.default_max_chars
+    ) -> str:
         """Full text of one DART filing, tags stripped, truncated at max_chars.
 
         Args:

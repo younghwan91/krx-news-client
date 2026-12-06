@@ -30,6 +30,7 @@ import httpx
 
 from krx_news_client.dedup import Deduplicator
 from krx_news_client.doctor import DART_SIGNUP, key_setup_hint, run_doctor
+from krx_news_client.models.payloads import DISCLOSURE_ROW_FIELDS
 from krx_news_client.models.schemas import KST, Disclosure, NewsArticle
 from krx_news_client.queries import (
     MARKETS,
@@ -45,11 +46,18 @@ from krx_news_client.redact import mask_secrets
 from krx_news_client.scrapers.dart import DartAPIError, DartQuotaExceededError, DartScraper
 from krx_news_client.scrapers.naver import NaverAPIError, NaverNewsScraper
 from krx_news_client.scrapers.yonhap import FEEDS, YonhapFeedError, YonhapScraper
+from krx_news_client.settings import (
+    DART_API_KEY_ENV,
+    QUERY_LIMITS,
+    WATCH_LIMITS,
+    Settings,
+)
 
+# 아래 두 간격의 정의는 ``settings.WATCH_LIMITS`` 다. 모듈 상수는 하위호환 별칭이다.
 #: 연합뉴스 RSS 를 이보다 자주 부르지 않는다 -- 공개 피드에 예의를 지킨다.
-MIN_WATCH_INTERVAL = 30
+MIN_WATCH_INTERVAL = WATCH_LIMITS.min_interval
 #: DART 전체 시장 검색은 한 번에 수십 호출이다. 5분 간격이면 하루 한도의 3분의 1 안쪽.
-MIN_DART_INTERVAL = 120
+MIN_DART_INTERVAL = WATCH_LIMITS.min_dart_interval
 #: ``watch`` 가 한 바퀴 넘기고 계속 도는 DART 쪽 오류. 그 밖의 예외는 그대로 올린다.
 WATCH_DART_ERRORS: tuple[type[Exception], ...] = (
     DartAPIError, DartQuotaExceededError, httpx.HTTPError
@@ -66,8 +74,8 @@ def _dart_key_help() -> str:
         여러 줄짜리 안내 문자열.
     """
     return (
-        f"DART_API_KEY 가 없습니다. 발급: {DART_SIGNUP}\n"
-        f"{key_setup_hint(['DART_API_KEY'])}\n"
+        f"{DART_API_KEY_ENV} 가 없습니다. 발급: {DART_SIGNUP}\n"
+        f"{key_setup_hint([DART_API_KEY_ENV])}\n"
         "넣은 뒤 `krx-news doctor` 로 확인하세요."
     )
 
@@ -102,7 +110,7 @@ class _Style:
         Args:
             stream: 출력할 스트림. ``isatty()`` 가 참이어야 색을 입힌다.
         """
-        self.on = stream.isatty() and not os.environ.get("NO_COLOR")
+        self.on = stream.isatty() and not Settings.from_env().no_color
 
     def _wrap(self, code: str, text: str) -> str:
         """``text`` 를 ANSI SGR ``code`` 로 감싼다. 색이 꺼져 있으면 그대로.
@@ -203,9 +211,8 @@ DEFAULT_LIMITS = {"news": 20, "dart": 30, "search": 20}
 #: ``--json``·``--csv`` 의 기사 열(모델 필드 순서).
 ARTICLE_FIELDS = ("id", "source", "title", "url", "summary", "tickers", "published_at",
                   "original_url")
-#: ``--csv`` 의 공시 열(``disclosure_row`` 와 같은 순서).
-DISCLOSURE_FIELDS = ("rcept_no", "date", "company", "ticker", "title", "market",
-                     "is_correction", "url")
+#: ``--csv`` 의 공시 열(``disclosure_row`` 와 같은 순서). 정의는 ``DisclosureRow``.
+DISCLOSURE_FIELDS = DISCLOSURE_ROW_FIELDS
 
 
 def _article_json(a: NewsArticle) -> dict[str, Any]:
@@ -330,7 +337,7 @@ async def _codes(values: Sequence[str]) -> list[str]:
     """
     if not values:
         return []
-    dart = DartScraper.from_env() if os.environ.get("DART_API_KEY") else None
+    dart = DartScraper.from_env() if os.environ.get(DART_API_KEY_ENV) else None
     try:
         return await ticker_codes(values, dart)
     finally:
@@ -647,7 +654,7 @@ async def _cmd_watch(args: argparse.Namespace, out: TextIO) -> int:
     codes = set(await _codes(args.ticker))
     style = _Style(out)
     dart = None
-    if os.environ.get("DART_API_KEY"):
+    if os.environ.get(DART_API_KEY_ENV):
         dart = DartScraper.from_env()
     seen: Deduplicator[NewsArticle | Disclosure] = Deduplicator()
     target = ", ".join(sorted(codes)) or "전 종목"
@@ -770,9 +777,11 @@ def build_parser() -> argparse.ArgumentParser:
     watch = sub.add_parser("watch", help="새 기사·공시를 실시간으로 (Ctrl+C 로 종료)")
     watch.add_argument("--feed", "-f", nargs="+", choices=sorted(FEEDS), help="섹션 (기본 market)")
     ticker_arg(watch)
-    watch.add_argument("--interval", "-i", type=int, default=60, help="폴링 간격 초 (기본 60)")
-    watch.add_argument("--dart-interval", type=int, default=300,
-                       help=f"DART 공시 폴링 간격 초 (기본 300, 최소 {MIN_DART_INTERVAL})")
+    watch.add_argument("--interval", "-i", type=int, default=WATCH_LIMITS.default_interval,
+                       help=f"폴링 간격 초 (기본 {WATCH_LIMITS.default_interval})")
+    watch.add_argument("--dart-interval", type=int, default=WATCH_LIMITS.default_dart_interval,
+                       help=f"DART 공시 폴링 간격 초 (기본 {WATCH_LIMITS.default_dart_interval}, "
+                            f"최소 {MIN_DART_INTERVAL})")
     watch.add_argument(
         "--limit", "-n", type=int, default=10,
         help="시작할 때 보여 줄 최근 건수(기사·공시 각각). 0 이면 새로 뜬 것만",
@@ -798,7 +807,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     doc = sub.add_parser("doc", help="공시 원문 텍스트 (DART_API_KEY)")
     doc.add_argument("rcept_no", help="14자리 접수번호 (krx-news dart 출력의 URL 끝)")
-    doc.add_argument("--max-chars", type=int, default=8000, help="최대 글자 수 (기본 8000)")
+    doc.add_argument(
+        "--max-chars",
+        type=int,
+        default=QUERY_LIMITS.default_max_chars,
+        help=f"최대 글자 수 (기본 {QUERY_LIMITS.default_max_chars})",
+    )
 
     search = sub.add_parser("search", help="네이버 뉴스 검색 (NAVER_CLIENT_ID/SECRET)")
     search.add_argument("query", help="검색어, 예: 삼성전자")

@@ -53,6 +53,13 @@
   제목은 모두 2026-11-30~12-07 전 종목 DART 공시 4,340건에서 실제로 확인했다. DART 제목의 가운뎃점이
   `ㆍ`(U+318D)라 `·`로 치면 맞지 않는다는 점도 적었다. 한·영 표가 갈라지거나, 키워드가 예시 제목에 없거나,
   `CORRECTION_MARKERS`가 문서와 달라지면 테스트가 실패한다.
+- **`krx_news_client.settings`와 `models/payloads.py`.** 환경변수 이름(`DART_API_KEY`·`_2`·`_3`,
+  `NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET`, `NO_COLOR`)과 코드에 흩어져 있던 기본값(HTTP 타임아웃·재시도·대기,
+  조회 기간 상한, `watch` 간격, 회사 목록 캐시, `Deduplicator` 크기)을 frozen dataclass 한 곳에 모았다.
+  `Settings.from_env()`는 부를 때마다 환경을 읽고 repr 에 키 값을 싣지 않는다. DART `list.json` 원본과
+  공시 출력 행은 TypedDict(`DartListItem`·`DartListResponse`·`DisclosureRow`)로 모양을 적었고,
+  `queries.to_disclosure_row()`가 `DisclosureRow`를 돌려준다. 이름·기본값·반환 모양은 그대로이고, 옛 상수
+  (`queries.MAX_DAYS`·`companies.CACHE_SECONDS`·`dart.DEFAULT_KEY_ENV` 등)는 별칭으로 남겼다.
 
 ### Changed
 

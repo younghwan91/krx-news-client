@@ -28,6 +28,7 @@ from krx_news_client.easy import (
     search_news,
 )
 from krx_news_client.frame import to_dataframe
+from krx_news_client.models.payloads import DisclosureRow
 from krx_news_client.models.schemas import (
     KST,
     Company,
@@ -59,6 +60,7 @@ from krx_news_client.scrapers.toss import (
     normalize_stock_code,
 )
 from krx_news_client.scrapers.yonhap import YonhapFeedError, YonhapScraper
+from krx_news_client.settings import Settings
 
 __all__ = [
     "KST",
@@ -71,6 +73,7 @@ __all__ = [
     "Deduplicator",
     "Disclosure",
     "DisclosureDocument",
+    "DisclosureRow",
     "NewsArticle",
     "NewsCategory",
     "NewsSource",
@@ -78,6 +81,7 @@ __all__ = [
     "NaverKeyMissingError",
     "NaverNewsScraper",
     "SecretMaskingFilter",
+    "Settings",
     "TossBlockedError",
     "TossResponseError",
     "TossScraper",
