@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import urllib.parse
+from collections.abc import Sequence
 from datetime import date, datetime
 from typing import Any
 
@@ -175,6 +176,38 @@ def normalize_stock_code(code: str) -> str:
     if len(code) == 7 and code.startswith("A"):
         return code[1:]
     return code
+
+
+def is_stock_code(value: str) -> bool:
+    """6자리 KRX 종목코드 꼴인가(``005930``·``A005930``·``0068Y0``). 숫자로 시작해야 한다.
+
+    Args:
+        value: 검사할 값(``A`` 접두 허용).
+
+    Returns:
+        ``normalize_stock_code`` 한 값이 숫자로 시작하는 ASCII 영숫자 6자리면 True.
+    """
+    code = normalize_stock_code(value)
+    return len(code) == 6 and code.isascii() and code.isalnum() and code[0].isdigit()
+
+
+def ticker_list(tickers: str | Sequence[str] | None) -> list[str]:
+    """``tickers`` 인자를 리스트로 만든다. 문자열 하나는 ``[값]`` 으로 감싼다.
+
+    ``set("005930")`` 처럼 문자열을 그대로 돌면 글자 단위로 쪼개져 조용히 틀린
+    결과가 나온다. 종목 목록을 받는 공개 함수는 모두 이 함수로 받는다.
+
+    Args:
+        tickers: 종목코드·회사명 하나, 여럿, 또는 None.
+
+    Returns:
+        값들의 리스트(순서 그대로). None·빈 값이면 빈 리스트.
+    """
+    if tickers is None:
+        return []
+    if isinstance(tickers, str):
+        return [tickers]
+    return list(tickers)
 
 
 def _is_pagination_limit(response: httpx.Response) -> bool:

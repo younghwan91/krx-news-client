@@ -17,10 +17,11 @@ from datetime import date, datetime
 from typing import Any, TypeVar
 
 from krx_news_client import queries
-from krx_news_client.companies import load_companies
+from krx_news_client.companies import check_ticker, load_companies, looks_like_code
 from krx_news_client.models.schemas import Company, Disclosure, NewsArticle
 from krx_news_client.scrapers.dart import DartScraper
 from krx_news_client.scrapers.naver import NaverNewsScraper
+from krx_news_client.scrapers.toss import ticker_list
 from krx_news_client.scrapers.yonhap import DEFAULT_FEEDS, YonhapScraper
 
 T = TypeVar("T")
@@ -61,10 +62,34 @@ def _dart(api_key: str | None) -> DartScraper:
     return DartScraper(api_key) if api_key else DartScraper.from_env()
 
 
+def _news_code(value: str) -> str:
+    """``get_news`` 의 종목 필터 값을 6자리 코드로 맞춘다(``A101000`` → ``101000``).
+
+    연합뉴스 기사에는 ``회사명[101000]`` 꼴의 코드만 있어서, 회사명을 넣으면 아무것도
+    걸리지 않는다. 조용한 0건 대신 ``ValueError`` 를 낸다.
+
+    Args:
+        value: 종목코드(``A`` 접두 허용).
+
+    Returns:
+        6자리 종목코드.
+
+    Raises:
+        ValueError: 비었거나, 숫자만인데 6자리가 아니거나, 종목코드가 아니다(회사명).
+    """
+    code = check_ticker(value)
+    if not looks_like_code(code):
+        raise ValueError(
+            f"get_news tickers must be 6-character KRX codes like 005930, got {value!r}; "
+            "look a name up with find_company() first"
+        )
+    return code
+
+
 def get_news(
     feeds: str | Sequence[str] = DEFAULT_FEEDS,
     *,
-    tickers: Sequence[str] | None = None,
+    tickers: str | Sequence[str] | None = None,
     limit: int | None = None,
 ) -> list[NewsArticle]:
     """연합뉴스 섹션 RSS 최신 기사, 최신순. 키가 필요 없다.
@@ -75,20 +100,22 @@ def get_news(
     Args:
         feeds: ``"market"``(기본, 마켓+)·``"economy"``·``"industry"``·``"news"`` 중
             하나 또는 여럿.
-        tickers: 이 종목코드가 제목·요약에 ``회사명[005930]`` 으로 적힌 기사만.
+        tickers: 이 종목코드가 제목·요약에 ``회사명[005930]`` 으로 적힌 기사만. 문자열
+            하나(``"005930"``)도, ``A`` 접두(``"A101000"``)도 받는다. 회사명은 받지 않는다
+            (``find_company`` 로 코드를 찾아 넣는다).
         limit: 최대 건수. None 이면 피드에 있는 만큼(보통 수십 건).
 
     Returns:
         기사 목록, ``published_at`` 내림차순.
 
     Raises:
-        ValueError: 모르는 피드 이름.
+        ValueError: 모르는 피드 이름, 또는 ``tickers`` 에 6자리 종목코드가 아닌 값이 있다.
         YonhapFeedError: 응답이 RSS 2.0 모양이 아니다.
         httpx.HTTPStatusError: HTTP 오류가 났다.
         httpx.RequestError: 재시도 뒤에도 네트워크 오류가 났다.
     """
     names = [feeds] if isinstance(feeds, str) else list(feeds)
-    wanted = set(tickers or [])
+    wanted = {_news_code(t) for t in ticker_list(tickers)}  # 요청 전에 오타를 잡는다
 
     async def fetch() -> list[NewsArticle]:
         """스크레이퍼를 열어 피드를 엄격 모드(``strict=True``)로 한 번 읽고 닫는다.
@@ -108,7 +135,7 @@ def search_news(
     *,
     limit: int = 100,
     since: date | datetime | None = None,
-    tickers: Sequence[str] | None = None,
+    tickers: str | Sequence[str] | None = None,
 ) -> list[NewsArticle]:
     """네이버 뉴스 검색, 최신순. ``NAVER_CLIENT_ID``·``NAVER_CLIENT_SECRET`` 이 필요하다.
 
@@ -118,7 +145,7 @@ def search_news(
         query: 검색어. 종목은 이름으로(``"삼성전자"``).
         limit: 최대 건수, 1~1099.
         since: 이 날짜(시각) 이후 기사만.
-        tickers: 결과에 붙일 종목코드(``["005930"]``).
+        tickers: 결과에 붙일 종목코드(``"005930"`` 또는 ``["005930"]``).
 
     Returns:
         기사 목록, ``published_at`` 내림차순.
@@ -142,7 +169,7 @@ def search_news(
 
 
 def get_disclosures(
-    tickers: Sequence[str] | None = None,
+    tickers: str | Sequence[str] | None = None,
     *,
     keyword: str | None = None,
     days: int = 1,
@@ -154,7 +181,8 @@ def get_disclosures(
     """최근 DART 공시, 최신 접수 순. ``DART_API_KEY``(또는 ``api_key``)가 필요하다.
 
     Args:
-        tickers: 6자리 종목코드나 DART 회사명(``["005930", "현대자동차"]``). 비우면 전 종목.
+        tickers: 6자리 종목코드나 DART 회사명(``"005930"``, ``["005930", "현대자동차"]``).
+            비우면 전 종목.
         keyword: 공시 제목에 들어 있어야 할 말(``"유상증자"``·``"자기주식"``).
         days: 0 이면 오늘만, 1(기본)이면 어제·오늘. 전 종목은 최대 7일, 종목을 10개까지
             주면 회사별로 검색해 최대 3660일(약 10년).
@@ -183,7 +211,7 @@ def get_disclosures(
         async with _dart(api_key) as dart:
             return await queries.recent_disclosures(
                 dart,
-                tickers=list(tickers or []),
+                tickers=ticker_list(tickers),
                 keyword=keyword,
                 days=days,
                 market=market,
