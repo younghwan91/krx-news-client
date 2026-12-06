@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import calendar
 import io
 import logging
@@ -7,9 +8,10 @@ import os
 import re
 import warnings
 import zipfile
+import zlib
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import IO, Any
 
 import httpx
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
@@ -38,6 +40,9 @@ DEFAULT_KEY_ENV = ("DART_API_KEY", "DART_API_KEY_2", "DART_API_KEY_3")
 #: (``100 corp_code가 없는 경우 검색기간은 3개월만 가능합니다``). 90일 고정으로
 #: 자르면 2월이 낀 구간에서 이 오류가 난다.
 MAX_SPAN_MONTHS = 3
+#: 공시 원문 zip 을 풀었을 때 허용하는 크기 합계(바이트). 사업보고서 묶음도 수십 MB 안쪽이다.
+#: 넘으면 압축 폭탄이거나 DART 쪽 이상으로 보고 `DartAPIError` 를 낸다.
+MAX_DOCUMENT_BYTES = 50 * 1024 * 1024
 
 #: DART 응답 status. 일한도 소진 시 이 값이 온다.
 QUOTA_EXHAUSTED_STATUS = "020"
@@ -138,7 +143,9 @@ def _html_to_text(markup: str) -> str:
 def parse_corp_code_xml(content: bytes) -> list[Company]:
     """``corpCode.xml`` zip(또는 압축을 푼 XML) → 상장사(종목코드가 있는 곳)만.
 
-    30MB 짜리 XML 이라 ``huge_tree`` 로 읽되 엔티티 확장·네트워크 접근은 끈다.
+    압축을 풀면 XML 이 약 30MB 라 통째로 메모리에 올리지 않는다. zip 안 파일을 바로
+    스트리밍으로 읽고(``_parse_corp_code_stream``), 처리한 ``<list>`` 요소는 비운다.
+    엔티티 확장·네트워크 접근은 끈다.
 
     Args:
         content: DART 가 준 zip 바이트(``PK`` 로 시작) 또는 XML 바이트.
@@ -149,34 +156,59 @@ def parse_corp_code_xml(content: bytes) -> list[Company]:
     Raises:
         DartAPIError: zip 이 깨졌거나 비었거나, XML 이 깨졌다(전송이 잘린 경우 등).
     """
-    if content[:2] == b"PK":
-        try:
-            with zipfile.ZipFile(io.BytesIO(content)) as archive:
-                names = [n for n in archive.namelist() if not n.endswith("/")]
-                if not names:
-                    raise DartAPIError("DART corpCode zip is empty")
-                content = archive.read(names[0])
-        except (zipfile.BadZipFile, EOFError) as e:
-            raise DartAPIError(f"DART corpCode zip is broken: {e}") from e
-    # 30MB 라 huge_tree 가 필요하다. 대신 엔티티 확장은 끈다(엔티티 폭탄 방지).
-    parser = etree.XMLParser(huge_tree=True, resolve_entities=False, no_network=True)
+    if content[:2] != b"PK":
+        return _parse_corp_code_stream(io.BytesIO(content))
     try:
-        root = etree.fromstring(content, parser=parser)
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            names = [n for n in archive.namelist() if not n.endswith("/")]
+            if not names:
+                raise DartAPIError("DART corpCode zip is empty")
+            with archive.open(names[0]) as stream:
+                return _parse_corp_code_stream(stream)
+    except (zipfile.BadZipFile, EOFError, zlib.error) as e:
+        raise DartAPIError(f"DART corpCode zip is broken: {e}") from e
+
+
+def _parse_corp_code_stream(stream: IO[bytes]) -> list[Company]:
+    """``corpCode.xml`` 스트림을 ``<list>`` 요소 단위로 읽어 상장사만 모은다.
+
+    ``iterparse`` 로 한 요소씩 읽고 바로 비워, 피크 메모리가 XML 크기에 비례하지 않는다.
+
+    Args:
+        stream: XML 바이트 스트림.
+
+    Returns:
+        ``stock_code`` 가 있는 회사만 담은 ``Company`` 목록(문서 순서).
+
+    Raises:
+        DartAPIError: XML 이 깨졌다.
+    """
+    companies: list[Company] = []
+    # 30MB 라 huge_tree 가 필요하다. 대신 엔티티 확장은 끈다(엔티티 폭탄 방지).
+    events = etree.iterparse(
+        stream, events=("end",), tag="list",
+        huge_tree=True, resolve_entities=False, no_network=True,
+    )
+    try:
+        for _, element in events:
+            row = {child.tag: (child.text or "").strip() for child in element}
+            # 읽은 요소와 앞 형제들을 버려 트리가 쌓이지 않게 한다.
+            element.clear(keep_tail=True)
+            parent = element.getparent()
+            while parent is not None and element.getprevious() is not None:
+                del parent[0]
+            if row.get("stock_code"):
+                companies.append(
+                    Company(
+                        corp_code=row.get("corp_code", ""),
+                        name=row.get("corp_name", ""),
+                        stock_code=row["stock_code"],
+                        eng_name=row.get("corp_eng_name", ""),
+                        modify_date=row.get("modify_date", ""),
+                    )
+                )
     except etree.XMLSyntaxError as e:
         raise DartAPIError(f"DART corpCode XML is broken: {e}") from e
-    companies: list[Company] = []
-    for element in root.iter("list"):
-        row = {child.tag: (child.text or "").strip() for child in element}
-        if row.get("stock_code"):
-            companies.append(
-                Company(
-                    corp_code=row.get("corp_code", ""),
-                    name=row.get("corp_name", ""),
-                    stock_code=row["stock_code"],
-                    eng_name=row.get("corp_eng_name", ""),
-                    modify_date=row.get("modify_date", ""),
-                )
-            )
     return companies
 
 
@@ -498,7 +530,8 @@ class DartScraper(BaseScraper):
         content = await self._fetch_zip(f"{self.base_url}/corpCode.xml", {}, "corpCode")
         if content is None:
             raise DartAPIError("DART corpCode error: 013 no data")
-        return parse_corp_code_xml(content)
+        # 수십 MB XML 파싱(0.5~1.5초)이 이벤트 루프를 막지 않게 스레드에서 돈다.
+        return await asyncio.to_thread(parse_corp_code_xml, content)
 
     async def _fetch_zip(self, url: str, params: dict[str, str], what: str) -> bytes | None:
         """zip 을 주는 DART API 공통 처리. 데이터 없음(013)은 None.
@@ -564,7 +597,10 @@ class DartScraper(BaseScraper):
         content = await self._fetch_zip(
             f"{self.base_url}/document.xml", {"rcept_no": rcept_no}, "document"
         )
-        return [] if content is None else self._unzip_document(rcept_no, content)
+        if content is None:
+            return []
+        # 수 MB 마크업 파싱이 이벤트 루프(MCP 서버 등)를 막지 않게 스레드에서 돈다.
+        return await asyncio.to_thread(self._unzip_document, rcept_no, content)
 
     @staticmethod
     def _unzip_document(rcept_no: str, content: bytes) -> list[DisclosureDocument]:
@@ -578,7 +614,8 @@ class DartScraper(BaseScraper):
             파일마다 하나씩, zip 안 순서대로.
 
         Raises:
-            DartAPIError: zip 이 깨졌거나(전송이 잘린 경우 등) 파일이 하나도 없다.
+            DartAPIError: zip 이 깨졌거나(전송이 잘린 경우 등) 파일이 하나도 없거나,
+                풀었을 때 크기 합계가 ``MAX_DOCUMENT_BYTES`` 를 넘는다.
         """
         documents: list[DisclosureDocument] = []
         try:
@@ -589,10 +626,16 @@ class DartScraper(BaseScraper):
             files = [info for info in archive.infolist() if not info.is_dir()]
             if not files:  # 없는 접수번호는 013 으로 온다. 200 에 빈 zip 은 DART 쪽 문제다
                 raise DartAPIError(f"DART document zip for {rcept_no} is empty")
+            unzipped = sum(info.file_size for info in files)
+            if unzipped > MAX_DOCUMENT_BYTES:  # 압축 폭탄·이상 응답을 메모리에 풀지 않는다
+                raise DartAPIError(
+                    f"DART document zip for {rcept_no} unpacks to {unzipped:,} bytes, "
+                    f"over the {MAX_DOCUMENT_BYTES:,}-byte limit"
+                )
             for info in files:
                 try:
                     raw = archive.read(info)
-                except (zipfile.BadZipFile, EOFError) as e:
+                except (zipfile.BadZipFile, EOFError, zlib.error) as e:
                     raise DartAPIError(
                         f"DART document zip for {rcept_no} is broken: {e}"
                     ) from e
