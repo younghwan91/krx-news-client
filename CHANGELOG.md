@@ -56,6 +56,11 @@
 
 ### Changed
 
+- **회사 목록·공시 원문 파싱이 이벤트 루프를 막지 않는다(#59).** `corpCode.xml`(풀면 약 30MB)을 통째로 메모리에
+  올려 트리를 만들던 것을 zip 안 파일에서 바로 `iterparse` 로 한 요소씩 읽고 비우게 바꿨다. 이 파싱과 공시 원문
+  파싱은 `asyncio.to_thread` 로 루프 밖에서 돌아, MCP 서버처럼 오래 도는 프로세스에서 다른 요청이 멈추지 않는다.
+  원문 zip 은 풀었을 때 크기 합계가 50MB(`MAX_DOCUMENT_BYTES`)를 넘으면 `DartAPIError` 다. XML 안전 설정
+  (`resolve_entities=False`, `no_network=True`)은 그대로다.
 - **공시 조회가 `limit` 을 채우면 남은 페이지를 받지 않는다(#58).** `get_disclosures`·`krx-news dart`·MCP
   `recent_disclosures` 가 `limit` 건만 돌려주면서도 기간의 `list.json` 을 마지막 페이지까지 받아, 전 종목 하루치에
   10~30번, MCP `days=7` 이면 35~100번을 불렀다. DART 는 접수일 내림차순으로 준다(2026-12-07 실제 요청으로 확인:
