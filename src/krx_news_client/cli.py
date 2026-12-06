@@ -23,7 +23,7 @@ import json
 import os
 import sys
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, TextIO
 
 import httpx
@@ -41,6 +41,7 @@ from krx_news_client.queries import (
     recent_disclosures,
     ticker_codes,
 )
+from krx_news_client.redact import mask_secrets
 from krx_news_client.scrapers.dart import DartAPIError, DartQuotaExceededError, DartScraper
 from krx_news_client.scrapers.naver import NaverAPIError, NaverNewsScraper
 from krx_news_client.scrapers.yonhap import FEEDS, YonhapFeedError, YonhapScraper
@@ -49,6 +50,10 @@ from krx_news_client.scrapers.yonhap import FEEDS, YonhapFeedError, YonhapScrape
 MIN_WATCH_INTERVAL = 30
 #: DART 전체 시장 검색은 한 번에 수십 호출이다. 5분 간격이면 하루 한도의 3분의 1 안쪽.
 MIN_DART_INTERVAL = 120
+#: ``watch`` 가 한 바퀴 넘기고 계속 도는 DART 쪽 오류. 그 밖의 예외는 그대로 올린다.
+WATCH_DART_ERRORS: tuple[type[Exception], ...] = (
+    DartAPIError, DartQuotaExceededError, httpx.HTTPError
+)
 
 
 def _dart_key_help() -> str:
@@ -489,6 +494,8 @@ async def watch_once(
     seen: Deduplicator,
     codes: set[str],
     feeds: Sequence[str],
+    *,
+    dart_errors: list[Exception] | None = None,
 ) -> list[NewsArticle | Disclosure]:
     """한 바퀴: 처음 보는 기사·공시만, 오래된 것부터.
 
@@ -501,9 +508,17 @@ async def watch_once(
         seen: 이미 보여 준 항목을 기억하는 중복 제거기. 바퀴마다 갱신된다.
         codes: 남길 6자리 종목코드. 비면 전 종목.
         feeds: 읽을 연합뉴스 섹션(``FEEDS`` 의 키).
+        dart_errors: 주면 DART 쪽 오류(``WATCH_DART_ERRORS``)를 올리지 않고 여기에
+            담은 뒤 이번 바퀴의 기사만 돌려준다(``krx-news watch`` 가 쓴다). None 이면
+            그대로 올린다.
 
     Returns:
         새 기사·공시를 ``published_at``(같으면 접수번호) 오름차순으로.
+
+    Raises:
+        DartAPIError: ``dart_errors`` 가 None 이고 회사 목록 조회 중 DART 가 오류를 줬다.
+        DartQuotaExceededError: ``dart_errors`` 가 None 이고 모든 키의 일한도가 찼다.
+        httpx.HTTPError: ``dart_errors`` 가 None 이고 회사 목록 조회 중 HTTP 오류가 났다.
     """
     found: list[NewsArticle | Disclosure] = []
     for a in seen.filter_new(await yna.scrape_news(feeds)):
@@ -512,12 +527,40 @@ async def watch_once(
     if dart is not None:
         # 오늘 것만 -- 폴링마다 어제까지 훑으면 키 하루 한도(2만 건)를 금방 넘긴다.
         # 폴링이라 관용: 한 바퀴의 DART 오류는 로그로 넘기고 다음 바퀴에 다시 받는다.
-        disclosures = await recent_disclosures(
-            dart, tickers=sorted(codes), days=0, limit=None, strict=False
-        )
-        found.extend(seen.filter_new(disclosures))
+        # 회사 목록(corpCode.xml) 조회 오류와 한도 초과는 strict 와 상관없이 올라오므로
+        # 여기서 받아 둔다. 그래야 이미 본 것으로 표시한 기사를 잃지 않는다.
+        try:
+            disclosures = await recent_disclosures(
+                dart, tickers=sorted(codes), days=0, limit=None, strict=False
+            )
+        except WATCH_DART_ERRORS as e:
+            if dart_errors is None:
+                raise
+            dart_errors.append(e)
+        else:
+            found.extend(seen.filter_new(disclosures))
     found.sort(key=lambda x: (x.published_at, getattr(x, "rcept_no", "")))
     return found
+
+
+def _warn_dart_error(error: Exception, dart_interval: int) -> None:
+    """``watch`` 가 넘긴 DART 오류를 stderr 에 한 줄로 알린다(키 값은 가린다).
+
+    stdout 은 기사·공시 줄(또는 JSON Lines)만 나가게 둔다.
+
+    Args:
+        error: ``watch_once`` 가 받아 둔 DART 쪽 오류.
+        dart_interval: 다음 공시 폴링까지의 초(``--dart-interval``).
+    """
+    style = _Style(sys.stderr)
+    if isinstance(error, DartQuotaExceededError):
+        message = "DART 하루 호출 한도를 넘었습니다. 오늘은 공시 폴링을 멈추고 뉴스만 계속합니다."
+    else:
+        detail = mask_secrets(f"{type(error).__name__}: {error}")
+        message = (
+            f"DART 오류로 이번 공시 폴링을 건너뜁니다({dart_interval}초 뒤 다시 시도): {detail}"
+        )
+    print(style.warn(f"krx-news watch: {message}"), file=sys.stderr, flush=True)
 
 
 async def _cmd_watch(args: argparse.Namespace, out: TextIO) -> int:
@@ -527,9 +570,13 @@ async def _cmd_watch(args: argparse.Namespace, out: TextIO) -> int:
     ``--dart-interval`` 초마다 폴링한다. 시작할 때는 최근 ``--limit`` 건만
     보여 준다(``--backlog`` 면 전부). Ctrl+C 로 끝낸다.
 
+    DART 쪽 오류(점검·HTTP 오류·회사 목록 실패)는 stderr 에 한 줄 알리고 다음
+    ``--dart-interval`` 에 다시 시도한다. 하루 한도를 넘으면 그 KST 날짜 동안은
+    공시를 쉬고 뉴스만 계속한다.
+
     Args:
         args: 파싱한 인자(``interval``·``dart_interval``·``ticker``·``feed``·
-            ``limit``·``backlog``·``once``).
+            ``limit``·``backlog``·``once``·``json``).
         out: 출력 스트림. 줄마다 flush 한다.
 
     Returns:
@@ -560,14 +607,26 @@ async def _cmd_watch(args: argparse.Namespace, out: TextIO) -> int:
     async with YonhapScraper() as yna:
         try:
             first, last_dart = True, float("-inf")
+            quota_day: date | None = None  # 한도를 넘긴 KST 날짜. 그날은 공시를 쉰다
             loop = asyncio.get_running_loop()
             while True:
-                poll_dart = dart is not None and loop.time() - last_dart >= args.dart_interval
+                today = datetime.now(tz=KST).date()
+                poll_dart = (
+                    dart is not None
+                    and quota_day != today
+                    and loop.time() - last_dart >= args.dart_interval
+                )
                 if poll_dart:
                     last_dart = loop.time()
+                errors: list[Exception] = []
                 items = await watch_once(
-                    yna, dart if poll_dart else None, seen, codes, args.feed or ["market"]
+                    yna, dart if poll_dart else None, seen, codes, args.feed or ["market"],
+                    dart_errors=errors,
                 )
+                for e in errors:
+                    if isinstance(e, DartQuotaExceededError):
+                        quota_day = today
+                    _warn_dart_error(e, args.dart_interval)
                 if first and not args.backlog:
                     items = items[-args.limit :]
                 for x in items:
