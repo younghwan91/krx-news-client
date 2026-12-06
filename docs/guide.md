@@ -14,7 +14,7 @@
 
 ### 토스: 본문·종목별 이력
 
-> 2026-11-26부터 토스가 세션 없는 요청을 막아 아래 호출은 `TossBlockedError`를 올린다. 뉴스는 README의 `YonhapScraper`·`NaverNewsScraper`로 받는다.
+> 2026-10-30 무렵부터(2026-11-26 처음 확인, 12-06 재확인) 토스가 세션 없는 요청을 막아 아래 호출은 `TossBlockedError`를 올린다. 뉴스는 README의 `YonhapScraper`·`NaverNewsScraper`로 받는다.
 
 ```python
 from datetime import date

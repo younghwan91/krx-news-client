@@ -13,7 +13,7 @@ Rules for writing code against this library:
 - `DartScraper.from_env()` reads `DART_API_KEY` (free key from https://opendart.fss.or.kr). `NaverNewsScraper.from_env()` reads `NAVER_CLIENT_ID` and `NAVER_CLIENT_SECRET` (free, https://developers.naver.com/apps/#/register, enable "Search"). Never hard-code or print keys. `YonhapScraper()` needs no key.
 - Main calls: `dart.scrape_disclosures()` (yesterday and today, newest first), `dart.fetch_document(rcept_no)`, `yna.scrape_news(["market"])`, `naver.search_news("삼성전자", tickers=["005930"], since=date(...))`. Results are newest first.
 - Terms: Yonhap RSS is for personal, non-commercial use and forbids AI use; Naver Search API results must not be stored (beyond 21 days), cached, given to third parties or fed to AI. For LLM input or backtest storage use DART filings.
-- Toss Securities blocks session-less requests since 2026-11-26: `TossScraper` raises `TossBlockedError`. Do not try to bypass it.
+- Toss Securities blocks session-less requests since about 2026-10-30 (still blocked 2026-12-06): `TossScraper` raises `TossBlockedError`. Do not try to bypass it.
 - Stock codes are 6 characters (`005930`); an invalid code or page size raises `ValueError`. Toss pages start at 1, page size is at most 100, and the offset limit is 10,000.
 - A changed Toss response shape raises `TossResponseError` instead of returning an empty list; DART daily quota exhaustion raises `DartQuotaExceededError`. Do not treat an exception as "no news".
 - `Deduplicator().filter_new(items)` drops items already seen in a polling loop; `Disclosure.is_correction` marks correction filings.

@@ -95,7 +95,7 @@ Ask things like "read this week's filings for 에코프로 and tell me what was 
 | DART (dart.fss.or.kr) | Disclosure list & full text | Official Open API | Required (free) |
 | Yonhap News (yna.co.kr) | Latest articles per section (Market+, economy, industry, all) | Public RSS | None |
 | Naver Search API (openapi.naver.com) | News search by keyword or company name | Official Open API | Required (free) |
-| Toss Securities (tossinvest.com) | Dashboard & per-ticker news, article body | Unofficial internal API | **Blocked since 2026-11-26** |
+| Toss Securities (tossinvest.com) | Dashboard & per-ticker news, article body | Unofficial internal API | **Blocked since about 2026-10-30** |
 
 - **Several sources, one schema.** `Disclosure` and `NewsArticle` share `id`, `source`, `title`, `url`, and `published_at` (tz-aware KST).
 - **Exceptions instead of silent zeros.** A Toss block raises `TossBlockedError`, a missing key raises `NaverKeyMissingError` or `ValueError` with how to get one, bad paging arguments raise `ValueError` before requesting, and DART daily quota exhaustion raises `DartQuotaExceededError`.
@@ -164,7 +164,7 @@ prompt = f"Summarize this filing in three lines.\n\n# {d.title}\n\n{doc.text[:40
 
 Because Toss is an unofficial internal API, it may break or block requests without notice.
 
-> **Blocked since 2026-11-26:** Toss rejects requests without browser session cookies with `400 invalid-client-state`. On that response `TossScraper` does not retry and raises `TossBlockedError` (a subclass of `TossResponseError`). It does not imitate a browser session to get around the block. Get news from `YonhapScraper` or `NaverNewsScraper`. If Toss opens up again, the behaviour below still applies.
+> **Blocked since about 2026-10-30:** Toss rejects requests without browser session cookies with `400 invalid-client-state`. A daily collector using this library last succeeded on 2026-10-29 17:23 KST and first failed on 10-30 17:10; a recheck on 2026-12-06 still got the same 400 for both the dashboard and per-ticker news. On that response `TossScraper` does not retry and raises `TossBlockedError` (a subclass of `TossResponseError`). It does not imitate a browser session to get around the block. Get news from `YonhapScraper` or `NaverNewsScraper`. If Toss opens up again, the behaviour below still applies.
 
 - **6-digit codes only.** A leading `A` is stripped automatically; any other format raises `ValueError` before requesting.
 - **1-indexed pages, max size 100.** `number=0` or `size=101` or higher raises `ValueError` before requesting.
