@@ -250,11 +250,66 @@ Because Toss is an unofficial internal API, it may break or block requests witho
 
 See [Toss Caveats](docs/guide.en.md#toss-caveats) for the full list, response fields, and architecture diagram.
 
+## Configuration
+
+Keys come from environment variables. To pass one in code, use `get_disclosures(..., api_key="…")` or `DartScraper("key")`. Check your setup with `krx-news doctor`.
+
+| Variable | Used for | When missing |
+|---|---|---|
+| `DART_API_KEY` | Filing lists and text, company-name lookup | `ValueError` explaining how to get a key |
+| `DART_API_KEY_2`, `DART_API_KEY_3` | Backup keys; used once a key's daily quota (20,000 calls) runs out | Only the first key is used |
+| `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | Naver news search | `NaverKeyMissingError` |
+| `NO_COLOR` | Turns off CLI colours | Colours on a terminal |
+
+Values you are most likely to change:
+
+| Value | Default | Meaning |
+|---|---|---|
+| `get_disclosures(days=…)` | 1 | Days back, today included. Up to 3,660 with at most 10 tickers; 7 for more tickers or the whole market |
+| `get_disclosures(include_corrections=…)` | `False` | Whether to include corrected filings |
+| `get_news(feeds=…)` | `"market"` | Yonhap sections: `market`, `economy`, `industry`, `news` |
+| `search_news(limit=…)` | 100 | Maximum Naver results (1–1,099) |
+| `read_disclosure(max_chars=…)` | 8000 | The filing text is cut at this many characters |
+| `Deduplicator(max_size=…)` | 50,000 | How many keys the polling dedup remembers |
+| Scraper class `timeout`, `max_retries` | 15 s, 3 | Only 429 and 5xx are retried. `min_delay`/`max_delay` is the pause between requests (Yonhap 0.5–1 s) |
+
+The library writes nothing to disk. Only the DART company list is kept in process memory, for a day.
+
+## Layout and Development
+
+```text
+src/krx_news_client/
+  easy.py         sync functions (get_news, get_disclosures, read_disclosure, search_news, find_company)
+  queries.py      filing query rules shared by the CLI, MCP and sync functions
+  companies.py    company name <-> stock code (DART company list)
+  cli.py          krx-news command     doctor.py   key and network check
+  mcp_server.py   MCP server for AI agents (DART only)
+  frame.py        to_dataframe         dedup.py    Deduplicator     redact.py   key masking
+  models/         NewsArticle, Disclosure, DisclosureDocument, Company
+  scrapers/       base (HTTP, retries) · dart · yonhap · naver · toss
+tests/            pytest + pytest-httpx mocks (README snippets are run too)
+examples/         basic_usage.py, stock_alert.py
+scripts/          documentation images (not shipped in the package)
+```
+
+To run from source (with [uv](https://docs.astral.sh/uv/)):
+
+```bash
+git clone https://github.com/younghwan91/krx-news-client.git && cd krx-news-client
+uv run --extra dev pytest tests/ -q          # tests (mocked, no network)
+uv run --extra dev ruff check src tests      # lint
+uv run krx-news doctor                       # key and network check
+uv run krx-news dart -t 삼성전자 -d 30        # a real DART call (needs DART_API_KEY)
+```
+
+Module call flows and the external API specs are in [ARCHITECTURE.md](ARCHITECTURE.md) (Korean). Contribution rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Docs
 
 | Doc | What's inside |
 |---|---|
 | [Guide](docs/guide.en.md) | Sync functions and DataFrames, company-name lookup, detailed Yonhap, Naver, DART and Toss usage, design rationale, response fields, architecture |
+| [Architecture](ARCHITECTURE.md) | Module dependencies, call flows, external API, environment and error model specs (Korean) |
 | [Comparison](docs/comparison.en.md) | Scope and code compared with calling OpenDART directly, Naver, pykrx and FinanceDataReader |
 | [Examples](examples/) | Basic usage and stock alert polling examples |
 | [Changelog](CHANGELOG.md) | Release history |

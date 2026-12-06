@@ -250,11 +250,66 @@ prompt = f"다음 공시를 세 줄로 요약해 줘.\n\n# {d.title}\n\n{doc.tex
 
 전체 주의사항과 응답 필드, 아키텍처는 [토스 사용 시 주의](docs/guide.md#토스-사용-시-주의)에 정리해 두었습니다.
 
+## 설정
+
+키는 모두 환경 변수로 넣습니다. 코드에 직접 넘기려면 `get_disclosures(..., api_key="…")`나 `DartScraper("키")`를 씁니다. 설정한 뒤에는 `krx-news doctor`로 확인합니다.
+
+| 환경 변수 | 쓰는 곳 | 없을 때 |
+|---|---|---|
+| `DART_API_KEY` | 공시 목록·원문, 회사명 검색 | 발급 방법을 담은 `ValueError` |
+| `DART_API_KEY_2`, `DART_API_KEY_3` | 예비 키. 일일 한도(키당 2만 건)를 다 쓰면 다음 키로 넘어갑니다 | 첫 키만 씁니다 |
+| `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | 네이버 뉴스 검색 | `NaverKeyMissingError` |
+| `NO_COLOR` | CLI 출력의 색을 끕니다 | 터미널이면 색을 씁니다 |
+
+자주 바꾸는 값은 다음과 같습니다.
+
+| 값 | 기본 | 뜻 |
+|---|---|---|
+| `get_disclosures(days=…)` | 1 | 오늘 포함 며칠 전까지. 종목을 10개까지 주면 최대 3,660일, 그보다 많거나 전 종목이면 7일 |
+| `get_disclosures(include_corrections=…)` | `False` | 정정 공시를 넣을지 |
+| `get_news(feeds=…)` | `"market"` | 연합뉴스 섹션: `market`·`economy`·`industry`·`news` |
+| `search_news(limit=…)` | 100 | 네이버 검색 최대 건수(1~1,099) |
+| `read_disclosure(max_chars=…)` | 8000 | 원문을 이 글자 수에서 자릅니다 |
+| `Deduplicator(max_size=…)` | 50,000 | 폴링 중복 제거가 기억하는 최대 건수 |
+| 스크레이퍼 클래스의 `timeout`·`max_retries` | 15초·3회 | 429·5xx만 재시도합니다. `min_delay`·`max_delay`는 요청 사이 대기(연합뉴스 0.5~1초) |
+
+라이브러리는 디스크에 아무것도 쓰지 않습니다. DART 회사 목록만 프로세스 메모리에 하루 동안 둡니다.
+
+## 구조와 개발
+
+```text
+src/krx_news_client/
+  easy.py         동기 함수 (get_news, get_disclosures, read_disclosure, search_news, find_company)
+  queries.py      CLI·MCP·동기 함수가 함께 쓰는 공시 조회 규칙
+  companies.py    회사명 ↔ 종목코드 (DART 회사 목록)
+  cli.py          krx-news 명령        doctor.py   키·네트워크 점검
+  mcp_server.py   AI 에이전트용 MCP 서버 (DART 전용)
+  frame.py        to_dataframe         dedup.py    Deduplicator     redact.py   키 가리기
+  models/         NewsArticle, Disclosure, DisclosureDocument, Company
+  scrapers/       base(HTTP·재시도) · dart · yonhap · naver · toss
+tests/            pytest + pytest-httpx 목 응답 (README 코드 조각도 실행합니다)
+examples/         basic_usage.py, stock_alert.py
+scripts/          문서 그림 생성 (배포 패키지에는 들어가지 않습니다)
+```
+
+소스에서 바로 돌려 보려면 다음처럼 합니다([uv](https://docs.astral.sh/uv/) 기준).
+
+```bash
+git clone https://github.com/younghwan91/krx-news-client.git && cd krx-news-client
+uv run --extra dev pytest tests/ -q          # 테스트 (네트워크 없이 목 응답)
+uv run --extra dev ruff check src tests      # 린트
+uv run krx-news doctor                       # 키·네트워크 점검
+uv run krx-news dart -t 삼성전자 -d 30        # 실제 DART 호출 (DART_API_KEY 필요)
+```
+
+모듈 사이 호출 흐름과 외부 API 명세는 [ARCHITECTURE.md](ARCHITECTURE.md)에 있습니다. 기여 규칙은 [CONTRIBUTING.md](CONTRIBUTING.md)를 보세요.
+
 ## 문서
 
 | 문서 | 내용 |
 |---|---|
 | [가이드](docs/guide.md) | 동기 함수·DataFrame, 회사명 찾기, 연합뉴스·네이버·DART·토스 상세 사용법, 설계 배경, 응답 필드, 구조 |
+| [구조](ARCHITECTURE.md) | 모듈 의존·호출 흐름, 외부 API·환경 변수·오류 모델 명세 |
 | [다른 방법과 비교](docs/comparison.md) | OpenDART 직접 호출·네이버·pykrx·FinanceDataReader와 다룬 범위와 코드 비교 |
 | [예제](examples/) | 기본 사용법과 종목 알림 폴링 예제 |
 | [변경 이력](CHANGELOG.md) | 버전별 변경 사항 |
