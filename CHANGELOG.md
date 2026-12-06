@@ -40,6 +40,9 @@
 
 ### Fixed
 
+- **공시 원문을 읽을 때 bs4 경고가 찍히지 않는다.** DART 원문은 XML인데 태그를 걷어낸 텍스트만 필요해
+  HTML 파서로 읽는다(의도). 그래서 `read_disclosure`·`fetch_document`를 부를 때마다 `XMLParsedAsHTMLWarning`이
+  여러 줄 찍혀 오류처럼 보였다. 그 경고만 끈다.
 - **Windows에서 CLI 출력을 파일·파이프로 돌려도 멈추지 않는다.** 그때 stdout은 cp949라 ✓·이모지·일부 한자를
   못 쓴다. 지금까지는 `UnicodeEncodeError`가 `ValueError`로 잡혀 "잘못된 인자"(종료 코드 2)처럼 끝났다. CLI가
   표준 출력을 쓸 때는 못 쓰는 글자만 `?`로 바꾼다(인코딩은 그대로).
