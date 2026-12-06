@@ -77,6 +77,25 @@ line-length = 100
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "W", "UP"]
 
+# 타입 검사 게이트(CI typecheck 잡, .pre-commit-config.yaml). mypy 는 dev extra 에 넣지 않았다 --
+# 넣으면 uv.lock 을 다시 만들어야 한다. CI 는 `pip install mypy`, 로컬은 `uv run --extra dev --with mypy mypy`.
+[tool.mypy]
+python_version = "3.11"
+files = ["src/krx_news_client"]
+plugins = ["pydantic.mypy"]
+warn_redundant_casts = true
+no_implicit_optional = true
+strict_equality = true
+show_error_codes = true
+
+# 타입 정보가 없는 서드파티(또는 선택 설치 extra)는 import 만 허용한다.
+[[tool.mypy.overrides]]
+module = ["lxml.*", "pandas.*", "bs4.*", "mcp.*", "mcp_types.*"]
+ignore_missing_imports = true
+
+# 오류를 끄는 기준선은 두지 않는다 -- 새 오류는 코드를 고친다(2026-12-07 첫 기준선 2건을 고쳐 지움).
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+addopts = "-ra --strict-markers"

@@ -6,6 +6,14 @@ on:
   pull_request:
     branches: [main]
 
+# 테스트·린트만 하므로 저장소 읽기 권한이면 된다(AUDIT_MASTER S3).
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -16,6 +24,17 @@ jobs:
           python-version: "3.12"
       - run: pip install ruff
       - run: ruff check src/ tests/
+
+  # mypy 설정은 pyproject.toml [tool.mypy]. 오류를 끄는 기준선 없이 패키지 전체를 검사한다.
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]" mypy
+      - run: mypy
 
   test:
     runs-on: ubuntu-latest
