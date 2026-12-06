@@ -124,6 +124,15 @@ def _emit_json(rows: list[dict], out: TextIO) -> None:
     out.write("\n")
 
 
+def _watch_json(x: NewsArticle | Disclosure) -> str:
+    """``watch --json`` 의 한 줄(JSON Lines). ``kind`` 로 기사·공시를 가른다."""
+    if isinstance(x, Disclosure):
+        row = {"kind": "disclosure", **disclosure_row(x)}
+    else:
+        row = {"kind": "news", **_article_json(x)}
+    return json.dumps(row, ensure_ascii=False)
+
+
 def _write_csv(rows: list[dict], fields: Sequence[str], path: str, out: TextIO) -> None:
     """엑셀에서 바로 열리게 UTF-8 BOM 으로 쓴다(BOM 이 없으면 한글 엑셀이 cp949 로 읽어 깨진다)."""
     with open(path, "w", encoding="utf-8-sig", newline="") as f:
@@ -263,7 +272,8 @@ async def _cmd_watch(args: argparse.Namespace, out: TextIO) -> int:
     seen = Deduplicator()
     target = ", ".join(sorted(codes)) or "전 종목"
     sources = "연합뉴스" + (" + DART 공시" if dart else " (DART_API_KEY 를 넣으면 공시도)")
-    print(style.bold(f"krx-news watch: {target} · {sources} · {args.interval}초마다"), file=out)
+    if not args.json:  # JSON Lines 를 읽는 쪽(jq·봇)은 첫 줄부터 JSON 이어야 한다
+        print(style.bold(f"krx-news watch: {target} · {sources} · {args.interval}초마다"), file=out)
     async with YonhapScraper() as yna:
         try:
             first, last_dart = True, float("-inf")
@@ -278,11 +288,12 @@ async def _cmd_watch(args: argparse.Namespace, out: TextIO) -> int:
                 if first and not args.backlog:
                     items = items[-args.limit :]
                 for x in items:
-                    line = (
-                        _disclosure_line(x, style)
-                        if isinstance(x, Disclosure)
-                        else _article_line(x, style)
-                    )
+                    if args.json:
+                        line = _watch_json(x)
+                    elif isinstance(x, Disclosure):
+                        line = _disclosure_line(x, style)
+                    else:
+                        line = _article_line(x, style)
                     print(line, file=out, flush=True)
                 first = False
                 if args.once:
@@ -338,6 +349,8 @@ def build_parser() -> argparse.ArgumentParser:
     watch.add_argument("--limit", "-n", type=int, default=10, help="시작할 때 보여 줄 최근 건수")
     watch.add_argument("--backlog", action="store_true", help="시작할 때 피드 전체를 보여 준다")
     watch.add_argument("--once", action="store_true", help="한 바퀴만 돌고 끝낸다")
+    watch.add_argument("--json", action="store_true",
+                       help='항목마다 JSON 한 줄(JSON Lines), "kind" 는 news 또는 disclosure')
 
     dart = sub.add_parser("dart", help="최근 DART 공시 (DART_API_KEY)")
     ticker_arg(dart)

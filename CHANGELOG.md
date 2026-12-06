@@ -37,6 +37,9 @@
   블록에 클라이언트별 JSON과 설정 파일 위치를 넣었다. VS Code 예시는 키를 `promptString` 입력으로 받아 파일에
   남기지 않는다. JSON이 깨지거나 명령이 패키지 진입점과 어긋나면 테스트가 실패한다. 2026-12-07 README 명령
   그대로 PyPI 0.6.1 서버에 stdio로 붙어 도구 목록을 받았다.
+- **`krx-news watch --json`.** 새 기사·공시를 한 줄에 JSON 하나(JSON Lines)로 찍는다. 줄마다 `"kind"`가
+  `"news"` 또는 `"disclosure"`이고, 나머지 필드는 `news --json`·`dart --json`과 같다. 시작할 때의 제목 줄은
+  찍지 않아 `jq`·봇이 첫 줄부터 읽는다. `--json`을 주지 않으면 출력은 그대로다.
 
 ### Changed
 

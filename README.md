@@ -84,7 +84,7 @@ uvx krx-news-client watch -t 005930 000660  # 관심 종목의 새 기사·공�
 | 명령 | 하는 일 | 키 |
 |---|---|---|
 | `krx-news` (`news`) | 연합뉴스 섹션 최신 기사. `-t 005930`으로 종목만, `--json`으로 JSON. `-t 삼성전자`처럼 회사명은 `DART_API_KEY`가 있을 때 | 없음 |
-| `krx-news watch` | 새 기사(60초마다)·공시(5분마다)를 처음 본 것만 찍습니다. `Ctrl+C`로 끝냅니다 | 공시는 `DART_API_KEY` |
+| `krx-news watch` | 새 기사(60초마다)·공시(5분마다)를 처음 본 것만 찍습니다. `--json`이면 한 줄에 JSON 하나(JSON Lines)로 찍어 `jq`나 봇에 바로 넘깁니다. `Ctrl+C`로 끝냅니다 | 공시는 `DART_API_KEY` |
 | `krx-news dart -k 자기주식` | 최근 공시를 종목·제목 키워드·시장으로 거릅니다. 정정 공시는 기본으로 뺍니다 | `DART_API_KEY` |
 | `krx-news dart -t 현대자동차 -d 365` | 한 종목의 1년치 공시. 종목을 주면 최대 10년까지 봅니다 | `DART_API_KEY` |
 | `krx-news dart -t 삼성전자 -d 365 --csv 삼성전자.csv` | 결과를 엑셀에서 바로 열리는 CSV로 저장합니다(`news`도 됩니다) | `DART_API_KEY` |
