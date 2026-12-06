@@ -50,6 +50,18 @@
 
 ### Fixed
 
+- **Windows 에서 import 가 실패하던 문제.** `KST = ZoneInfo("Asia/Seoul")` 는 Windows 에서 `tzdata` 패키지가
+  있어야 하는데 의존성에 없었다(선택 설치 pandas 만 끌어왔다). pandas 없이 설치하면 `import krx_news_client`·
+  `uvx krx-news-client`·MCP 서버가 `ZoneInfoNotFoundError` 로 멈췄다. Windows 에서만 `tzdata` 를 설치하게
+  하고, CI 에 Windows 기본 설치 import 확인을 더했다.
+- **DART 오류를 "공시 없음"으로 돌려주지 않는다.** `get_disclosures()`·`krx-news dart`·MCP
+  `recent_disclosures` 가 폴링용 관용 경로를 타서, 키 오류(`010`)·DART 점검·503 이 빈 목록이 됐다(CLI 는
+  "조건에 맞는 공시가 없습니다"와 종료 코드 0, MCP 는 모델에게 `[]`). 이제 오류를 그대로 올린다(CLI 종료 코드
+  1, MCP 는 오류 메시지). `scrape_disclosures(strict=True)` 와 `queries.recent_disclosures(strict=...)` 를
+  더했다. `scrape_disclosures` 의 기본값과 `krx-news watch` 폴링은 그대로 관용이다.
+- **`krx-news news` 가 피드 장애를 "기사 없음"으로 보이지 않는다.** 연합뉴스 503·형식 오류면 종료 코드 1 과
+  한 줄 오류를 낸다(`get_news()` 와 같다). 재시도 뒤에도 실패한 HTTP 오류는 트레이스백 대신 한 줄로,
+  `YonhapFeedError` 는 "잘못된 인자"(2)가 아니라 외부 오류(1)로 끝난다.
 - **공시 원문을 읽을 때 bs4 경고가 찍히지 않는다.** DART 원문은 XML인데 태그를 걷어낸 텍스트만 필요해
   HTML 파서로 읽는다(의도). 그래서 `read_disclosure`·`fetch_document`를 부를 때마다 `XMLParsedAsHTMLWarning`이
   여러 줄 찍혀 오류처럼 보였다. 그 경고만 끈다.

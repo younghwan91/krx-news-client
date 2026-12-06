@@ -376,6 +376,7 @@ class DartScraper(BaseScraper):
         end_de: str | None = None,
         corp_cls: str | None = None,
         corp_code: str | None = None,
+        strict: bool = False,
     ) -> list[Disclosure]:
         """Fetch disclosures for a date range, mapped to the ``Disclosure`` model.
 
@@ -389,16 +390,19 @@ class DartScraper(BaseScraper):
                 DART's own default when the param is absent.
             corp_code: DART 고유번호(8자리)로 한 회사만. 이때는 DART 의 3개월 기간
                 제한이 없다. ``Company.corp_code`` 에서 얻는다.
+            strict: True 면 첫 오류(``DartAPIError``·HTTP 오류·키 없음)를 그대로
+                올린다. 한 번 부르고 끝나는 조회(CLI ``dart``·MCP·``get_disclosures``)용이다
+                -- 오류를 "공시 없음"으로 돌려주면 안 된다.
 
-        Unlike ``search_disclosures``/``search_disclosures_all``, a non-quota
-        API error (``DartAPIError``) is logged and ends the fetch early
+        By default (``strict=False``), unlike ``search_disclosures``/``search_disclosures_all``,
+        a non-quota API error (``DartAPIError``) is logged and ends the fetch early
         (returning whatever was collected so far) rather than raised -- this
         method feeds a live polling loop where skipping one bad page is
         preferable to crashing it. ``DartQuotaExceededError`` still
         propagates, since a poller and a backfill both need to know the key
         is out of quota.
         """
-        if not self.api_keys:
+        if not self.api_keys and not strict:
             logger.warning("DART API key not configured – skipping disclosure scrape")
             return []
 
@@ -420,6 +424,8 @@ class DartScraper(BaseScraper):
             except DartQuotaExceededError:
                 raise
             except Exception:  # noqa: BLE001 - lenient by design, see docstring
+                if strict:
+                    raise
                 logger.exception(
                     "DART API request failed (page %d), stopping with partial results", page
                 )

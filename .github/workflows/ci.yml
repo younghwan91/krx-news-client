@@ -29,3 +29,16 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev]"
       - run: pytest tests/ -v
+
+  # Windows 에는 IANA 시간대 DB 가 없다. 기본 설치(선택 설치 없이)만으로 import·CLI 가
+  # 뜨는지 본다 -- pandas 가 tzdata 를 끌어오므로 [dev] 로 설치하면 이 문제를 못 본다.
+  windows-import:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install .
+      - run: python -c "from krx_news_client import KST, get_news; print(KST)"
+      - run: krx-news --version

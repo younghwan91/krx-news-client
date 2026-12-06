@@ -75,6 +75,7 @@ async def recent_disclosures(
     market: str | None = None,
     include_corrections: bool = False,
     limit: int | None = 50,
+    strict: bool = True,
 ) -> list[Disclosure]:
     """최근 ``days`` 일(오늘 포함, KST) 공시를 걸러 최신 접수 순으로.
 
@@ -89,6 +90,9 @@ async def recent_disclosures(
         market: ``kospi``·``kosdaq``·``konex``·``etc`` 또는 DART 코드(Y·K·N·E).
         include_corrections: False 면 정정·첨부 공시를 뺀다.
         limit: 돌려줄 최대 건수. None 이면 전부.
+        strict: True(기본)면 DART 오류(``DartAPIError``·HTTP 오류)를 그대로 올린다 -- 키
+            오류·점검 중을 "공시 없음"으로 돌려주지 않는다. 폴링 루프(``krx-news watch``)만
+            False 로 불러 한 바퀴의 실패를 로그로 넘긴다.
     """
     checked = [check_ticker(t) for t in tickers or []]  # 오타는 요청 전에
     per_company = 0 < len(checked) <= MAX_TICKERS_PER_COMPANY_SEARCH
@@ -112,13 +116,16 @@ async def recent_disclosures(
         by_no: dict[str, Disclosure] = {}
         for company in companies:
             for d in await dart.scrape_disclosures(
-                bgn_de=bgn_de, end_de=end_de, corp_cls=corp_cls, corp_code=company.corp_code
+                bgn_de=bgn_de, end_de=end_de, corp_cls=corp_cls, corp_code=company.corp_code,
+                strict=strict,
             ):
                 by_no.setdefault(d.rcept_no, d)
         items = list(by_no.values())
     else:
         codes = set(await ticker_codes(checked, dart))
-        items = await dart.scrape_disclosures(bgn_de=bgn_de, end_de=end_de, corp_cls=corp_cls)
+        items = await dart.scrape_disclosures(
+            bgn_de=bgn_de, end_de=end_de, corp_cls=corp_cls, strict=strict
+        )
     picked = [
         d
         for d in items

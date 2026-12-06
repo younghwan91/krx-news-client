@@ -20,6 +20,8 @@ import functools
 import sys
 from collections.abc import Sequence
 
+import httpx
+
 from krx_news_client.queries import (
     MAX_COMPANY_DAYS,
     MAX_DAYS,
@@ -78,13 +80,15 @@ def build_server(dart_factory=DartScraper.from_env):
         """잘못된 인자·DART 오류는 모델이 읽고 고칠 수 있게 메시지째 돌려준다.
 
         SDK 는 ``ToolError`` 가 아닌 예외의 메시지를 숨긴다("Error executing tool").
+        재시도 뒤에도 실패한 HTTP 오류(DART 점검·503)도 그대로 알려, 모델이 "공시 없음"이
+        아니라 "DART 에 닿지 못함"이라고 답하게 한다. 메시지의 키는 이미 가려져 있다.
         """
 
         @functools.wraps(fn)
         async def wrapper(*args, **kwargs):
             try:
                 return await fn(*args, **kwargs)
-            except (ValueError, DartAPIError, DartQuotaExceededError) as e:
+            except (ValueError, DartAPIError, DartQuotaExceededError, httpx.HTTPError) as e:
                 raise ToolError(str(e)) from e
 
         return wrapper
