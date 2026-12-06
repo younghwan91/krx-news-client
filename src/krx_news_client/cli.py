@@ -566,6 +566,30 @@ async def watch_once(
     return found
 
 
+def _first_batch(
+    items: list[NewsArticle | Disclosure], limit: int
+) -> list[NewsArticle | Disclosure]:
+    """``watch`` 첫 화면에 보여 줄 항목: 기사와 공시를 따로 최근 ``limit`` 건씩.
+
+    공시는 접수일 00:00 KST 라 오늘 기사보다 앞에 정렬된다. 합친 목록에서 뒤
+    ``limit`` 건만 자르면 공시가 늘 잘리고, 잘린 것은 이미 본 것으로 표시돼 다시
+    나오지 않는다. 그래서 종류마다 따로 자른다.
+
+    Args:
+        items: ``watch_once`` 가 돌려준 첫 바퀴 항목(오래된 것부터).
+        limit: 종류마다 보여 줄 건수. 0 이면 아무것도 보여 주지 않는다(새 것만).
+
+    Returns:
+        고른 항목, ``items`` 와 같은 순서.
+    """
+    if limit <= 0:
+        return []
+    news = [x for x in items if not isinstance(x, Disclosure)][-limit:]
+    filings = [x for x in items if isinstance(x, Disclosure)][-limit:]
+    keep = {id(x) for x in [*news, *filings]}
+    return [x for x in items if id(x) in keep]
+
+
 def _warn_dart_error(error: Exception, dart_interval: int) -> None:
     """``watch`` 가 넘긴 DART 오류를 stderr 에 한 줄로 알린다(키 값은 가린다).
 
@@ -590,7 +614,7 @@ async def _cmd_watch(args: argparse.Namespace, out: TextIO) -> int:
     """``krx-news watch``: 새 기사·공시가 뜰 때마다 한 줄씩 찍는다.
 
     연합뉴스는 ``--interval`` 초마다, DART 공시는 ``DART_API_KEY`` 가 있을 때만
-    ``--dart-interval`` 초마다 폴링한다. 시작할 때는 최근 ``--limit`` 건만
+    ``--dart-interval`` 초마다 폴링한다. 시작할 때는 기사·공시 각각 최근 ``--limit`` 건만
     보여 준다(``--backlog`` 면 전부). Ctrl+C 로 끝낸다.
 
     DART 쪽 오류(점검·HTTP 오류·회사 목록 실패)는 stderr 에 한 줄 알리고 다음
@@ -608,7 +632,8 @@ async def _cmd_watch(args: argparse.Namespace, out: TextIO) -> int:
 
     Raises:
         SystemExit: ``--interval`` 이 ``MIN_WATCH_INTERVAL`` 보다, 또는
-            ``--dart-interval`` 이 ``MIN_DART_INTERVAL`` 보다 짧을 때.
+            ``--dart-interval`` 이 ``MIN_DART_INTERVAL`` 보다 짧을 때, ``--limit`` 이
+            음수일 때.
         ValueError: 종목코드·회사명이 잘못됐을 때.
     """
     if args.interval < MIN_WATCH_INTERVAL:
@@ -617,6 +642,8 @@ async def _cmd_watch(args: argparse.Namespace, out: TextIO) -> int:
         raise SystemExit(
             f"krx-news: --dart-interval must be at least {MIN_DART_INTERVAL} seconds"
         )
+    if args.limit < 0:
+        raise SystemExit("krx-news: --limit must be 0 or more")
     codes = set(await _codes(args.ticker))
     style = _Style(out)
     dart = None
@@ -651,7 +678,7 @@ async def _cmd_watch(args: argparse.Namespace, out: TextIO) -> int:
                         quota_day = today
                     _warn_dart_error(e, args.dart_interval)
                 if first and not args.backlog:
-                    items = items[-args.limit :]
+                    items = _first_batch(items, args.limit)
                 for x in items:
                     if args.json:
                         line = _watch_json(x)
@@ -746,7 +773,10 @@ def build_parser() -> argparse.ArgumentParser:
     watch.add_argument("--interval", "-i", type=int, default=60, help="폴링 간격 초 (기본 60)")
     watch.add_argument("--dart-interval", type=int, default=300,
                        help=f"DART 공시 폴링 간격 초 (기본 300, 최소 {MIN_DART_INTERVAL})")
-    watch.add_argument("--limit", "-n", type=int, default=10, help="시작할 때 보여 줄 최근 건수")
+    watch.add_argument(
+        "--limit", "-n", type=int, default=10,
+        help="시작할 때 보여 줄 최근 건수(기사·공시 각각). 0 이면 새로 뜬 것만",
+    )
     watch.add_argument("--backlog", action="store_true", help="시작할 때 피드 전체를 보여 준다")
     watch.add_argument("--once", action="store_true", help="한 바퀴만 돌고 끝낸다")
     watch.add_argument("--json", action="store_true",

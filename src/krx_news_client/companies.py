@@ -66,14 +66,15 @@ def check_ticker(value: str) -> str:
         value: 종목코드(``005930``·``A005930``) 또는 회사명.
 
     Returns:
-        코드면 6자리로 정규화한 값, 이름이면 앞뒤 공백을 자른 값.
+        코드면 6자리 대문자로 정규화한 값(``0193k0`` → ``0193K0``), 이름이면 앞뒤 공백을
+        자른 값.
 
     Raises:
         ValueError: 비었거나, 숫자만인데 종목코드 꼴이 아니다.
     """
     text = str(value or "").strip()
     if looks_like_code(text):
-        return normalize_stock_code(text)
+        return normalize_stock_code(text).upper()  # 연합뉴스는 [0193K0] 처럼 대문자로 적는다
     if not text or text.isdigit():
         raise ValueError(
             f"ticker must be a 6-character KRX code like 005930 or a company name like "

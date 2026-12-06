@@ -46,7 +46,7 @@ def stock_code(code: str) -> str:
     Raises:
         ValueError: 정규화한 값이 6자리 영숫자가 아니다.
     """
-    normalized = normalize_stock_code(code)
+    normalized = normalize_stock_code(code).upper()
     if not (len(normalized) == 6 and normalized.isalnum()):
         raise ValueError(f"ticker must be a 6-character KRX code like 005930, got {code!r}")
     return normalized
@@ -273,7 +273,8 @@ def disclosure_row(d: Disclosure) -> dict[str, str | bool]:
     """
     return {
         "rcept_no": d.rcept_no,
-        "date": d.published_at.date().isoformat(),
+        # UTC 로 읽어 온 값(DB 왕복 등)이면 .date() 가 하루 앞이 된다 -- 접수일은 KST 날짜다.
+        "date": d.published_at.astimezone(KST).date().isoformat(),
         "company": d.company,
         "ticker": d.ticker,
         "title": " ".join(d.title.split()),  # DART 제목 안의 긴 공백 덩어리를 접는다

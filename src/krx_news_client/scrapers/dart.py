@@ -212,6 +212,21 @@ def _parse_corp_code_stream(stream: IO[bytes]) -> list[Company]:
     return companies
 
 
+def _receipt_date(text: str) -> datetime | None:
+    """``YYYYMMDD`` 접수일을 그날 00:00 KST(tz 있음)로 읽는다.
+
+    Args:
+        text: ``YYYYMMDD`` 문자열.
+
+    Returns:
+        tz 있는 ``datetime``. 형식이 틀리면 None.
+    """
+    try:
+        return datetime.strptime(text, "%Y%m%d").replace(tzinfo=KST)
+    except ValueError:
+        return None
+
+
 def _json_object(resp: httpx.Response, what: str) -> dict[str, Any]:
     """DART JSON 응답을 dict 로 읽는다. 점검 안내 HTML 같은 응답은 ``DartAPIError``.
 
@@ -670,8 +685,9 @@ class DartScraper(BaseScraper):
         는 그래도 올린다 -- 폴러와 백필 모두 키 한도가 다 찼다는 걸 알아야 한다.
         키가 하나도 없으면 경고 로그만 남기고 빈 목록을 돌려준다.
 
-        ``published_at`` 은 접수일(``rcept_dt``) 00:00 KST(tz 있음)다. 날짜를 못
-        읽으면 지금(KST)으로 둔다.
+        ``published_at`` 은 접수일(``rcept_dt``) 00:00 KST(tz 있음)다. ``rcept_dt`` 를 못
+        읽으면 접수번호 앞 8자리(접수일)로, 그것도 못 읽으면 경고를 남기고 지금(KST)으로
+        둔다. ``corp_name``·``stock_code`` 가 JSON ``null`` 이면 빈 문자열로 둔다.
 
         Args:
             bgn_de: 구간 시작, ``YYYYMMDD``. 생략하면 어제(KST) -- 이 스크레이퍼가
@@ -743,8 +759,9 @@ class DartScraper(BaseScraper):
     def _to_disclosure(self, item: dict[str, Any]) -> Disclosure:
         """``list.json`` 의 한 행을 ``Disclosure`` 로 바꾼다.
 
-        ``published_at`` 은 접수일(``rcept_dt``) 00:00 KST(tz 있음)다. 날짜를 못
-        읽으면 지금(KST)으로 둔다.
+        ``published_at`` 은 접수일(``rcept_dt``) 00:00 KST(tz 있음)다. ``rcept_dt`` 를 못
+        읽으면 접수번호 앞 8자리(접수일)로, 그것도 못 읽으면 경고를 남기고 지금(KST)으로
+        둔다. ``corp_name``·``stock_code`` 가 JSON ``null`` 이면 빈 문자열로 둔다.
 
         Args:
             item: ``list.json`` 응답 ``list`` 의 원본 dict 하나.
@@ -752,16 +769,18 @@ class DartScraper(BaseScraper):
         Returns:
             정규화한 공시.
         """
-        rcept_no = item.get("rcept_no", "")
+        rcept_no = str(item.get("rcept_no") or "")
         url = DETAIL_URL.format(rcept_no=rcept_no)
-        rcept_dt = item.get("rcept_dt", "")
+        rcept_dt = str(item.get("rcept_dt") or "")
 
-        try:
-            # rcept_dt 는 접수'일'(KST)이라 시각이 없다 -- 00:00 KST 로 둔다.
-            # tz 를 붙이는 이유는 toss.py 의 ``KST`` 주석과 같다: naive 로
-            # 두면 소비자의 timestamptz 컬럼에서 9시간 밀린다(날짜까지 넘어간다).
-            published_at = datetime.strptime(rcept_dt, "%Y%m%d").replace(tzinfo=KST)
-        except (ValueError, TypeError):
+        # rcept_dt 는 접수'일'(KST)이라 시각이 없다 -- 00:00 KST 로 둔다.
+        # tz 를 붙이는 이유는 toss.py 의 ``KST`` 주석과 같다: naive 로
+        # 두면 소비자의 timestamptz 컬럼에서 9시간 밀린다(날짜까지 넘어간다).
+        published_at = _receipt_date(rcept_dt) or _receipt_date(rcept_no[:8])
+        if published_at is None:
+            logger.warning(
+                "DART row %r has no readable receipt date; using the current time", rcept_no
+            )
             published_at = datetime.now(tz=KST)
 
         # report_nm 뒤에 공백이 줄줄이 붙어 오는 경우가 있다.
@@ -769,8 +788,8 @@ class DartScraper(BaseScraper):
         return self._make_disclosure(
             title=report_nm,
             url=url,
-            company=item.get("corp_name", ""),
-            ticker=item.get("stock_code", ""),
+            company=item.get("corp_name") or "",
+            ticker=item.get("stock_code") or "",
             disclosure_type=report_nm,
             published_at=published_at,
             rcept_no=rcept_no,
