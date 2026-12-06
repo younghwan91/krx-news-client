@@ -136,7 +136,8 @@ async def recent_disclosures(
             않는다).
 
     Returns:
-        조건에 맞는 공시, 접수번호(``rcept_no``) 내림차순. 최대 ``limit`` 건.
+        조건에 맞는 공시, 접수번호(``rcept_no``) 내림차순, 접수번호마다 한 건. 최대
+        ``limit`` 건.
 
     Raises:
         ValueError: 형식이 틀린 종목·모르는 시장, ``days`` 가 범위 밖, ``limit`` 이 1 미만,
@@ -200,23 +201,28 @@ async def recent_disclosures(
         """
         if limit is None:
             return False
-        kept = sorted((d.rcept_no for d in found if keep(d)), reverse=True)
+        kept = sorted({d.rcept_no for d in found if keep(d)}, reverse=True)  # 중복은 한 번
         return len(kept) >= limit and found[-1].rcept_no[:8] < kept[limit - 1][:8]
 
+    items: list[Disclosure] = []
     if per_company:
-        by_no: dict[str, Disclosure] = {}
         for company in companies:
-            for d in await dart.scrape_disclosures(
-                bgn_de=bgn_de, end_de=end_de, corp_cls=corp_cls, corp_code=company.corp_code,
-                strict=strict, stop_when=enough,
-            ):
-                by_no.setdefault(d.rcept_no, d)
-        items = list(by_no.values())
+            items.extend(
+                await dart.scrape_disclosures(
+                    bgn_de=bgn_de, end_de=end_de, corp_cls=corp_cls,
+                    corp_code=company.corp_code, strict=strict, stop_when=enough,
+                )
+            )
     else:
         items = await dart.scrape_disclosures(
             bgn_de=bgn_de, end_de=end_de, corp_cls=corp_cls, strict=strict, stop_when=enough
         )
-    picked = [d for d in items if keep(d)]
+    # 두 경로 모두 접수번호로 한 번만 남긴다. 페이지를 넘기는 사이 새 공시가 접수되면 앞 페이지
+    # 끝의 공시가 다음 페이지로 밀려 두 번 온다 -- 백테스트에 이벤트가 하나 더 생기면 안 된다.
+    by_no: dict[str, Disclosure] = {}
+    for d in items:
+        by_no.setdefault(d.rcept_no, d)
+    picked = [d for d in by_no.values() if keep(d)]
     # rcept_dt 에 시각이 없어 같은 날끼리는 접수번호가 곧 접수 순서다.
     picked.sort(key=lambda d: d.rcept_no, reverse=True)
     return picked if limit is None else picked[:limit]
