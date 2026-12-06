@@ -9,6 +9,7 @@ from krx_news_client.easy import (
     read_disclosure,
     search_news,
 )
+from krx_news_client.frame import to_dataframe
 from krx_news_client.models.schemas import (
     KST,
     Company,
@@ -74,4 +75,5 @@ __all__ = [
     "get_news",
     "read_disclosure",
     "search_news",
+    "to_dataframe",
 ]

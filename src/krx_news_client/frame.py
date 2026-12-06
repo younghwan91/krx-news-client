@@ -1,0 +1,45 @@
+"""결과 목록 → pandas ``DataFrame``. pandas 는 선택 설치다(``krx-news-client[pandas]``).
+
+시각 열(``published_at``·``collected_at``)은 KST tz 를 그대로 가진다. naive 로 바꾸면
+DB 의 ``timestamptz`` 에서 9시간 밀린다(``models.schemas._now_kst`` 주석).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from enum import Enum
+from typing import TYPE_CHECKING, Any
+
+from pydantic import BaseModel
+
+if TYPE_CHECKING:  # pragma: no cover
+    import pandas
+
+#: 사람이 먼저 보는 열. 있는 것만 이 순서로 앞에 두고 나머지는 모델 필드 순서.
+LEAD_COLUMNS = ("published_at", "source", "company", "ticker", "tickers", "title", "url")
+#: 빈 목록일 때도 이 열은 만든다(뉴스·공시 공통 필드).
+EMPTY_COLUMNS = ("published_at", "source", "title", "url")
+
+
+def _plain(value: Any) -> Any:
+    return value.value if isinstance(value, Enum) else value
+
+
+def to_dataframe(items: Iterable[BaseModel]) -> pandas.DataFrame:
+    """``NewsArticle``·``Disclosure``·``Company`` 목록을 DataFrame 으로. 넣은 순서를 지킨다.
+
+    뉴스와 공시를 섞어 넣으면 한쪽에만 있는 열은 비어(NaN) 나온다. ``source`` 같은 열은
+    문자열(``"dart"``)로 바꾼다. 엑셀로 열 CSV 는 ``df.to_csv(path, encoding="utf-8-sig")``.
+    """
+    try:
+        import pandas as pd
+    except ImportError as e:
+        raise ImportError(
+            "to_dataframe needs pandas: pip install 'krx-news-client[pandas]'"
+        ) from e
+    rows = [{k: _plain(v) for k, v in item.model_dump().items()} for item in items]
+    if not rows:
+        return pd.DataFrame(columns=list(EMPTY_COLUMNS))
+    columns = list(dict.fromkeys(key for row in rows for key in row))
+    lead = [c for c in LEAD_COLUMNS if c in columns]
+    return pd.DataFrame(rows, columns=lead + [c for c in columns if c not in lead])

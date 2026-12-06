@@ -24,6 +24,11 @@
   한 번 호출로 끝나고, DART의 3개월 기간 제한이 없어 `days`를 최대 3660(약 10년)까지 받는다. 전 종목이거나
   11개 이상이면 지금처럼 전체 시장을 받아 거르고 최대 7일이다. `search_disclosures`·`scrape_disclosures`에
   `corp_code` 인자를 더했다. 2026-12-06 실제 DART로 확인했다(삼성전자 2016~2026 구간 `000`, 5,621건).
+- **`to_dataframe()`와 `krx-news-client[pandas]`.** 뉴스·공시·회사 목록을 pandas DataFrame으로 바꾼다.
+  시각 열은 KST tz를 그대로 가지고, 읽기 쉬운 열(`published_at`·`source`·`company`·`ticker`·`title`·`url`)이
+  앞에 온다. pandas는 선택 설치이고, 없으면 설치 방법을 담은 `ImportError`를 낸다.
+- **CLI `--csv FILE`.** `news`·`dart` 결과를 엑셀에서 바로 열리는 UTF-8 BOM CSV로 저장한다. `search`에는
+  넣지 않았다 -- 네이버 검색 API 약관이 결과 저장을 금한다.
 
 ### Changed
 

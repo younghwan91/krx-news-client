@@ -86,3 +86,13 @@ async def test_quick_start_runs(mocked_sources, capsys, name):
     await _run(_quick_start(name), {})
     out = capsys.readouterr().out
     assert "KS인더스트리" in out and "['101000']" in out
+
+
+@pytest.mark.parametrize("name", READMES)
+async def test_readme_dataframe_snippet_runs(mocked_sources, name):
+    pytest.importorskip("pandas")
+    [code] = [b for b in _blocks((ROOT / name).read_text(encoding="utf-8")) if "to_dataframe" in b]
+    namespace: dict = {}
+    await _run(code, namespace)
+    assert list(namespace["df"]["ticker"]) == ["005930"]
+    assert str(namespace["df"]["published_at"].dt.tz) == "Asia/Seoul"

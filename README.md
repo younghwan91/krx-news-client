@@ -56,7 +56,17 @@ for a in get_news(limit=3):   # 키 없음 (연합뉴스 마켓+ RSS)
 | `search_news("삼성전자", tickers=["005930"])` | 네이버 뉴스 검색 결과 | `NAVER_CLIENT_ID`·`NAVER_CLIENT_SECRET`([네이버 개발자 센터](https://developers.naver.com/apps/#/register)에서 "검색" API로 무료 발급) |
 | `find_company("현대자동차")` | 상장사의 종목코드·DART 고유번호 | `DART_API_KEY` |
 
-회사명은 DART의 정식 이름입니다. "현대차"처럼 줄인 이름을 넣으면 `현대자동차 (005380)` 같은 후보를 담아 `ValueError`가 납니다. 이 함수들은 부를 때마다 연결을 새로 엽니다. 폴링 루프처럼 여러 번 부르거나 백필을 돌릴 때는 비동기 클래스(`DartScraper`·`YonhapScraper`·`NaverNewsScraper`)를 씁니다(아래 [예제 갤러리](#예제-갤러리)).
+회사명은 DART의 정식 이름입니다. "현대차"처럼 줄인 이름을 넣으면 `현대자동차 (005380)` 같은 후보를 담아 `ValueError`가 납니다.
+
+pandas를 쓴다면 결과를 그대로 DataFrame으로 바꿉니다(`pip install 'krx-news-client[pandas]'`). 시각 열은 KST 시간대를 그대로 가집니다.
+
+```python
+from krx_news_client import get_disclosures, to_dataframe
+
+df = to_dataframe(get_disclosures(["삼성전자"], days=365))   # 삼성전자 1년치 공시
+```
+
+이 함수들은 부를 때마다 연결을 새로 엽니다. 폴링 루프처럼 여러 번 부르거나 백필을 돌릴 때는 비동기 클래스(`DartScraper`·`YonhapScraper`·`NaverNewsScraper`)를 씁니다(아래 [예제 갤러리](#예제-갤러리)).
 
 ## 터미널에서 바로
 
@@ -77,6 +87,7 @@ uvx krx-news-client watch -t 005930 000660  # 관심 종목의 새 기사·공�
 | `krx-news watch` | 새 기사(60초마다)·공시(5분마다)를 처음 본 것만 찍습니다. `Ctrl+C`로 끝냅니다 | 공시는 `DART_API_KEY` |
 | `krx-news dart -k 자기주식` | 최근 공시를 종목·제목 키워드·시장으로 거릅니다. 정정 공시는 기본으로 뺍니다 | `DART_API_KEY` |
 | `krx-news dart -t 현대자동차 -d 365` | 한 종목의 1년치 공시. 종목을 주면 최대 10년까지 봅니다 | `DART_API_KEY` |
+| `krx-news dart -t 삼성전자 -d 365 --csv 삼성전자.csv` | 결과를 엑셀에서 바로 열리는 CSV로 저장합니다(`news`도 됩니다) | `DART_API_KEY` |
 | `krx-news doc 20261126000830` | 접수번호의 공시 원문을 태그 걷어낸 텍스트로 | `DART_API_KEY` |
 | `krx-news search 삼성전자` | 네이버 뉴스 검색, 원문 링크와 함께 | `NAVER_CLIENT_ID`·`_SECRET` |
 
