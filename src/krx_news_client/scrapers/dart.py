@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timedelta
 from typing import Any
 
+import httpx
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 from lxml import etree
 
@@ -140,14 +141,27 @@ def parse_corp_code_xml(content: bytes) -> list[Company]:
 
     Returns:
         ``stock_code`` 가 있는 회사만 담은 ``Company`` 목록.
+
+    Raises:
+        DartAPIError: zip 이 깨졌거나 비었거나, XML 이 깨졌다(전송이 잘린 경우 등).
     """
     if content[:2] == b"PK":
-        with zipfile.ZipFile(io.BytesIO(content)) as archive:
-            content = archive.read(archive.namelist()[0])
+        try:
+            with zipfile.ZipFile(io.BytesIO(content)) as archive:
+                names = [n for n in archive.namelist() if not n.endswith("/")]
+                if not names:
+                    raise DartAPIError("DART corpCode zip is empty")
+                content = archive.read(names[0])
+        except (zipfile.BadZipFile, EOFError) as e:
+            raise DartAPIError(f"DART corpCode zip is broken: {e}") from e
     # 30MB 라 huge_tree 가 필요하다. 대신 엔티티 확장은 끈다(엔티티 폭탄 방지).
     parser = etree.XMLParser(huge_tree=True, resolve_entities=False, no_network=True)
+    try:
+        root = etree.fromstring(content, parser=parser)
+    except etree.XMLSyntaxError as e:
+        raise DartAPIError(f"DART corpCode XML is broken: {e}") from e
     companies: list[Company] = []
-    for element in etree.fromstring(content, parser=parser).iter("list"):
+    for element in root.iter("list"):
         row = {child.tag: (child.text or "").strip() for child in element}
         if row.get("stock_code"):
             companies.append(
@@ -160,6 +174,34 @@ def parse_corp_code_xml(content: bytes) -> list[Company]:
                 )
             )
     return companies
+
+
+def _json_object(resp: httpx.Response, what: str) -> dict[str, Any]:
+    """DART JSON 응답을 dict 로 읽는다. 점검 안내 HTML 같은 응답은 ``DartAPIError``.
+
+    ``resp.json()`` 의 ``JSONDecodeError`` 는 ``ValueError`` 의 하위라, 그대로 두면 CLI 는
+    "잘못된 인자"(종료 코드 2), MCP 는 "인자를 고쳐라"로 다룬다. DART 쪽 문제로 알린다.
+
+    Args:
+        resp: DART 응답.
+        what: 오류 메시지에 넣을 API 이름(예: ``"list.json"``).
+
+    Returns:
+        응답 JSON 객체.
+
+    Raises:
+        DartAPIError: 본문이 JSON 이 아니거나 JSON 객체가 아니다.
+    """
+    content_type = resp.headers.get("content-type", "?")
+    try:
+        data = resp.json()
+    except ValueError as e:
+        raise DartAPIError(
+            f"DART {what} returned non-JSON ({content_type}); DART may be under maintenance"
+        ) from e
+    if not isinstance(data, dict):
+        raise DartAPIError(f"DART {what} returned {type(data).__name__}, not a JSON object")
+    return data
 
 
 def _decode(raw: bytes) -> str:
@@ -313,7 +355,8 @@ class DartScraper(BaseScraper):
 
         Raises:
             DartQuotaExceededError: 키가 없거나 모든 키가 일한도(020)를 소진했다.
-            DartAPIError: 000·013·020 외의 상태.
+            DartAPIError: 000·013·020 외의 상태, 또는 응답이 JSON 객체가 아니다(점검
+                안내 HTML 등).
             httpx.HTTPStatusError: HTTP 오류(재시도 후).
             httpx.RequestError: 연결·타임아웃 오류(재시도 후).
         """
@@ -336,7 +379,7 @@ class DartScraper(BaseScraper):
                 params["corp_code"] = corp_code
 
             resp = await self.fetch(f"{self.base_url}/list.json", params=params)
-            data: dict[str, Any] = resp.json()
+            data = _json_object(resp, "list.json")
             status = data.get("status")
             if status == _OK:
                 data.setdefault("list", [])
@@ -528,13 +571,27 @@ class DartScraper(BaseScraper):
 
         Returns:
             파일마다 하나씩, zip 안 순서대로.
+
+        Raises:
+            DartAPIError: zip 이 깨졌거나(전송이 잘린 경우 등) 파일이 하나도 없다.
         """
         documents: list[DisclosureDocument] = []
-        with zipfile.ZipFile(io.BytesIO(content)) as archive:
-            for info in archive.infolist():
-                if info.is_dir():
-                    continue
-                markup = _decode(archive.read(info))
+        try:
+            archive = zipfile.ZipFile(io.BytesIO(content))
+        except zipfile.BadZipFile as e:
+            raise DartAPIError(f"DART document zip for {rcept_no} is broken: {e}") from e
+        with archive:
+            files = [info for info in archive.infolist() if not info.is_dir()]
+            if not files:  # 없는 접수번호는 013 으로 온다. 200 에 빈 zip 은 DART 쪽 문제다
+                raise DartAPIError(f"DART document zip for {rcept_no} is empty")
+            for info in files:
+                try:
+                    raw = archive.read(info)
+                except (zipfile.BadZipFile, EOFError) as e:
+                    raise DartAPIError(
+                        f"DART document zip for {rcept_no} is broken: {e}"
+                    ) from e
+                markup = _decode(raw)
                 documents.append(
                     DisclosureDocument(
                         rcept_no=rcept_no,
