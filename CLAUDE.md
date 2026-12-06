@@ -8,7 +8,7 @@
 ```bash
 uv run --extra dev pytest tests/ -q        # ~100 tests, 1초 미만. HTTP 는 pytest-httpx 목
 uv run --extra dev ruff check src tests    # CI 는 핀 없는 최신 ruff
-uv run --extra dev --with mypy mypy        # CI typecheck 잡. 기준선은 pyproject [tool.mypy] overrides
+uv run --extra dev --with mypy mypy        # CI typecheck 잡. 오류를 끄는 기준선 없음 — 코드를 고친다
 ```
 
 ## 설계 결정 (되돌리지 말 것)

@@ -499,7 +499,7 @@ class TossScraper(BaseScraper):
         payload = resp.json()
         result = payload.get("result") if isinstance(payload, dict) else None
         body = result.get("body") if isinstance(result, dict) else None
-        if not isinstance(body, list):
+        if not isinstance(result, dict) or not isinstance(body, list):
             raise TossResponseError(f"unexpected Toss company news payload for {stock_code}")
         return body, bool(result.get("lastPage"))
 

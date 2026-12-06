@@ -25,8 +25,7 @@ jobs:
       - run: pip install ruff
       - run: ruff check src/ tests/
 
-  # mypy 설정은 pyproject.toml [tool.mypy]. 아직 깨끗하지 않은 모듈은 거기서 per-module
-  # ignore_errors 로 기준선을 잡았다(TODO ratchet) -- 새 모듈·고친 모듈은 검사 대상이다.
+  # mypy 설정은 pyproject.toml [tool.mypy]. 오류를 끄는 기준선 없이 패키지 전체를 검사한다.
   typecheck:
     runs-on: ubuntu-latest
     steps:

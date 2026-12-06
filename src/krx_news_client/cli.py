@@ -622,7 +622,7 @@ async def _cmd_watch(args: argparse.Namespace, out: TextIO) -> int:
     dart = None
     if os.environ.get("DART_API_KEY"):
         dart = DartScraper.from_env()
-    seen = Deduplicator()
+    seen: Deduplicator[NewsArticle | Disclosure] = Deduplicator()
     target = ", ".join(sorted(codes)) or "전 종목"
     sources = "연합뉴스" + (" + DART 공시" if dart else " (DART_API_KEY 를 넣으면 공시도)")
     if not args.json:  # JSON Lines 를 읽는 쪽(jq·봇)은 첫 줄부터 JSON 이어야 한다
@@ -863,4 +863,3 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-
