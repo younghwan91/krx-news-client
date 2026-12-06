@@ -23,7 +23,10 @@ uv 없이는 `python -m venv .venv && . .venv/bin/activate && pip install -e ".[
 ```bash
 uv run --extra dev pytest tests/ -q        # 1초 안팎
 uv run --extra dev ruff check src tests    # CI 는 버전을 고정하지 않은 최신 ruff 를 씁니다
+uv run --extra dev --with mypy mypy        # 설정은 pyproject.toml [tool.mypy]
 ```
+
+커밋 전에 같은 검사를 자동으로 돌리려면 `uvx pre-commit install` 을 한 번 실행합니다(`.pre-commit-config.yaml`).
 
 - 테스트의 HTTP 는 모두 [pytest-httpx](https://colin-b.github.io/pytest_httpx/) 목입니다. 토스·DART 서버에 실제 요청을 보내는 테스트는 받지 않습니다.
 - DART 키(`DART_API_KEY`)나 토스 응답 원문을 커밋·이슈·PR 에 넣지 마세요.
@@ -35,7 +38,7 @@ uv run --extra dev ruff check src tests    # CI 는 버전을 고정하지 않�
 1. `main` 에서 브랜치를 만듭니다(`feat/…`, `fix/…`, `docs/…`).
 2. 커밋 메시지는 **영어 [Conventional Commits](https://www.conventionalcommits.org/)** 입니다(`fix(toss): handle empty page`). 본문에는 왜 바꿨는지 적어 주세요.
 3. 새 동작에는 테스트를 붙이고 위 두 명령이 통과하는지 확인한 뒤 PR 을 엽니다. 작고 한 가지 일만 하는 PR 이 빨리 머지됩니다.
-4. CI(ruff·pytest 3.11~3.13)가 통과해야 머지됩니다. 버전(`pyproject.toml`)과 태그는 메인테이너가 정합니다.
+4. CI(ruff·mypy·pytest 3.11~3.13)가 통과해야 머지됩니다. 버전(`pyproject.toml`)과 태그는 메인테이너가 정합니다.
 
 ## 이슈
 

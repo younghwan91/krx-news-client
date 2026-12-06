@@ -1,0 +1,35 @@
+# pre-commit install 후 커밋마다 돈다. CI(.github/workflows/ci.yml)와 같은 게이트를 빠르게 미리 본다.
+# 전체 파일 점검: pre-commit run --all-files
+exclude: ^(tests/fixtures/|docs/images/|uv\.lock$)
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=1000]
+      - id: detect-private-key
+
+  # CI 는 버전을 고정하지 않은 최신 ruff 를 쓴다. rev 는 pre-commit autoupdate 로 올린다.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff
+        files: ^(src|tests)/
+
+  # 설정은 pyproject.toml [tool.mypy]. 프로젝트 의존성(pydantic 플러그인 등)이 필요해 uv 로 돌린다.
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy
+        entry: uv run --extra dev --with mypy mypy
+        language: system
+        types: [python]
+        files: ^src/
+        pass_filenames: false
