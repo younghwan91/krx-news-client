@@ -74,7 +74,7 @@ BLOCKED_ERROR_CODE = "invalid-client-state"
 #: ``TossBlockedError`` 메시지. 우회(브라우저 세션 위조)는 하지 않는다 -- 접근 통제다.
 BLOCKED_HELP = (
     "Toss now rejects requests without a browser session (400 invalid-client-state, "
-    "since 2026-11-26), so TossScraper cannot fetch news. Use YonhapScraper (no key, "
+    "since about 2026-10-30), so TossScraper cannot fetch news. Use YonhapScraper (no key, "
     "Yonhap RSS, non-commercial use) or NaverNewsScraper.from_env() (official Naver "
     "Search API, free NAVER_CLIENT_ID/NAVER_CLIENT_SECRET). DartScraper is unaffected."
 )
@@ -83,7 +83,8 @@ BLOCKED_HELP = (
 class TossBlockedError(TossResponseError):
     """토스가 요청을 세션 검사(``400 invalid-client-state``)로 거절했다.
 
-    2026-11-26 부터 브라우저 세션 쿠키 없는 요청은 전부 이 응답을 받는다. 다시 보내도
+    2026-10-30 무렵부터(10-29 마지막 성공, 11-26 처음 원인 확인, 12-06 재확인) 브라우저 세션 쿠키
+    없는 요청은 전부 이 응답을 받는다. 다시 보내도
     같으므로 재시도하지 않고, ``scrape_news(strict=False)``·``fetch_article_detail``
     에서도 삼키지 않고 올린다(조용한 0건·None 이 되지 않게). 대체 소스는
     ``YonhapScraper``·``NaverNewsScraper``. ``response`` 에 원 응답이 있다.

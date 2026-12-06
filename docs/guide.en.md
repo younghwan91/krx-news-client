@@ -14,7 +14,7 @@ New here? Start with the [README](../README.en.md).
 
 ### Toss: Article Bodies & Per-Ticker History
 
-> Since 2026-11-26 Toss blocks session-less requests, so the calls below raise `TossBlockedError`. Get news from `YonhapScraper` or `NaverNewsScraper` (see the README).
+> Since about 2026-10-30 (first confirmed 2026-11-26, rechecked 12-06) Toss blocks session-less requests, so the calls below raise `TossBlockedError`. Get news from `YonhapScraper` or `NaverNewsScraper` (see the README).
 
 ```python
 from datetime import date

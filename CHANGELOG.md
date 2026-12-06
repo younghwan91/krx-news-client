@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **토스 차단 시작일 정정: 2026-11-26 → 2026-10-30 무렵.** quant-airflow 일일 수집의 마지막 성공이
+  2026-10-29 17:23(KST), 첫 `400` 이 10-30 17:10 이었다(11-26 은 원인을 처음 확인한 날). 2026-12-06
+  재확인: 대시보드(`POST /api/v1/dashboard/wts/news`)·종목별(`GET /api/v2/news/companies/{code}`) 모두
+  여전히 `400 invalid-client-state`. 우회하지 않는 방침은 그대로다. README·가이드·`TossBlockedError` 메시지를 맞췄다.
+
 ## [0.6.1] - 2026-11-28
 
 ### Added

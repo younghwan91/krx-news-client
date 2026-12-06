@@ -95,7 +95,7 @@ claude mcp add krx-news -e DART_API_KEY=발급받은키 -- uvx --from 'krx-news-
 | DART (dart.fss.or.kr) | 공시 목록·원문 | 공식 Open API | 필요(무료) |
 | 연합뉴스 (yna.co.kr) | 섹션별 최신 기사(마켓+·경제·산업·전체) | 공개 RSS | 없음 |
 | 네이버 검색 API (openapi.naver.com) | 키워드·종목명 뉴스 검색 | 공식 Open API | 필요(무료) |
-| 토스증권 (tossinvest.com) | 대시보드·종목별 뉴스, 기사 본문 | 비공식 내부 API | **2026-11-26부터 차단** |
+| 토스증권 (tossinvest.com) | 대시보드·종목별 뉴스, 기사 본문 | 비공식 내부 API | **2026-10-30 무렵부터 차단** |
 
 - **여러 출처를 한 스키마로 묶습니다.** `Disclosure`와 `NewsArticle`이 `id`·`source`·`title`·`url`·`published_at`(KST, tz 포함)을 같은 이름으로 갖습니다.
 - **조용한 0건 대신 예외를 올립니다.** 토스 차단은 `TossBlockedError`, 키가 없으면 발급 방법을 담은 `NaverKeyMissingError`·`ValueError`, 잘못된 페이지 인자는 요청 전에 `ValueError`, DART 일한도 소진은 `DartQuotaExceededError`를 냅니다.
@@ -164,7 +164,7 @@ prompt = f"다음 공시를 세 줄로 요약해 줘.\n\n# {d.title}\n\n{doc.tex
 
 토스는 비공식 내부 API라 예고 없이 막히거나 형식이 바뀔 수 있습니다.
 
-> **2026-11-26부터 차단:** 토스가 브라우저 세션 쿠키 없는 요청을 `400 invalid-client-state`로 거절합니다. `TossScraper`는 이 응답을 받으면 재시도하지 않고 `TossBlockedError`(`TossResponseError`의 하위 클래스)를 올립니다. 세션을 흉내 내 우회하지 않습니다. 뉴스는 `YonhapScraper`나 `NaverNewsScraper`로 받으세요. 토스가 다시 열리면 아래 동작이 그대로 쓰입니다.
+> **2026-10-30 무렵부터 차단:** 토스가 브라우저 세션 쿠키 없는 요청을 `400 invalid-client-state`로 거절합니다. 이 라이브러리로 매일 수집하던 곳에서 마지막 성공이 2026-10-29 17:23(KST), 첫 실패가 10-30 17:10이었고, 2026-12-06 재확인 때도 대시보드·종목별 뉴스 모두 같은 400이었습니다. `TossScraper`는 이 응답을 받으면 재시도하지 않고 `TossBlockedError`(`TossResponseError`의 하위 클래스)를 올립니다. 세션을 흉내 내 우회하지 않습니다. 뉴스는 `YonhapScraper`나 `NaverNewsScraper`로 받으세요. 토스가 다시 열리면 아래 동작이 그대로 쓰입니다.
 
 - **코드는 6자리만 받습니다.** `A` 접두어는 자동으로 벗기며 그 외 형식은 요청 전에 `ValueError`를 냅니다.
 - **페이지는 1부터, 크기는 100까지입니다.** `number=0`이나 `size=101` 이상은 요청 전에 `ValueError`를 냅니다.
