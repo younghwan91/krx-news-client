@@ -8,19 +8,19 @@
     "source": "github"
   },
   "websiteUrl": "https://github.com/younghwan91/krx-news-client#ai-agents-mcp",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "packages": [
     {
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "krx-news-client",
-      "version": "0.6.1",
+      "version": "0.7.0",
       "runtimeHint": "uvx",
       "runtimeArguments": [
         {
           "type": "named",
           "name": "--from",
-          "value": "krx-news-client[mcp]==0.6.1"
+          "value": "krx-news-client[mcp]==0.7.0"
         }
       ],
       "transport": {
