@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import csv
 import json
 import os
 import sys
@@ -96,15 +97,36 @@ def _disclosure_line(d: Disclosure, style: _Style) -> str:
     )
 
 
+#: 화면·JSON 출력의 기본 최대 건수. ``--csv`` 는 ``-n`` 을 주지 않으면 전부 저장한다.
+DEFAULT_LIMITS = {"news": 20, "dart": 30, "search": 20}
+
+#: ``--json``·``--csv`` 의 기사 열(모델 필드 순서).
+ARTICLE_FIELDS = ("id", "source", "title", "url", "summary", "tickers", "published_at",
+                  "original_url")
+#: ``--csv`` 의 공시 열(``disclosure_row`` 와 같은 순서).
+DISCLOSURE_FIELDS = ("rcept_no", "date", "company", "ticker", "title", "market",
+                     "is_correction", "url")
+
+
 def _article_json(a: NewsArticle) -> dict:
-    return a.model_dump(mode="json", include={
-        "id", "source", "title", "url", "summary", "tickers", "published_at", "original_url",
-    })
+    return a.model_dump(mode="json", include=set(ARTICLE_FIELDS))
 
 
 def _emit_json(rows: list[dict], out: TextIO) -> None:
     json.dump(rows, out, ensure_ascii=False, indent=2)
     out.write("\n")
+
+
+def _write_csv(rows: list[dict], fields: Sequence[str], path: str, out: TextIO) -> None:
+    """엑셀에서 바로 열리게 UTF-8 BOM 으로 쓴다(BOM 이 없으면 한글 엑셀이 cp949 로 읽어 깨진다)."""
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(fields))
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(
+                {k: " ".join(v) if isinstance(v, list) else v for k, v in row.items()}
+            )
+    print(f"{len(rows)}건을 {path} 에 저장했습니다.", file=out)
 
 
 def _dart_from_env() -> DartScraper:
@@ -136,6 +158,9 @@ async def _cmd_news(args: argparse.Namespace, out: TextIO) -> int:
     if args.json:
         _emit_json([_article_json(a) for a in articles], out)
         return 0
+    if args.csv:
+        _write_csv([_article_json(a) for a in articles], ARTICLE_FIELDS, args.csv, out)
+        return 0
     style = _Style(out)
     for a in articles:
         print(_article_line(a, style), file=out)
@@ -158,6 +183,9 @@ async def _cmd_dart(args: argparse.Namespace, out: TextIO) -> int:
         )
     if args.json:
         _emit_json([disclosure_row(d) for d in items], out)
+        return 0
+    if args.csv:
+        _write_csv([disclosure_row(d) for d in items], DISCLOSURE_FIELDS, args.csv, out)
         return 0
     style = _Style(out)
     for d in items:
@@ -276,14 +304,19 @@ def build_parser() -> argparse.ArgumentParser:
                        help="6자리 종목코드나 DART 회사명(여럿 가능), 예: 005930 삼성전자. "
                             "회사명은 DART_API_KEY 가 있어야 풉니다")
 
-    def common(p: argparse.ArgumentParser, limit: int) -> None:
-        p.add_argument("--limit", "-n", type=int, default=limit, help=f"최대 건수 (기본 {limit})")
-        p.add_argument("--json", action="store_true", help="JSON 으로 출력")
+    def common(p: argparse.ArgumentParser, command: str, *, csv_file: bool = True) -> None:
+        p.add_argument("--limit", "-n", type=int, default=None,
+                       help=f"최대 건수 (기본 {DEFAULT_LIMITS[command]}, --csv 는 전부)")
+        fmt = p.add_mutually_exclusive_group()
+        fmt.add_argument("--json", action="store_true", help="JSON 으로 출력")
+        if csv_file:
+            fmt.add_argument("--csv", metavar="FILE",
+                             help="CSV 파일로 저장 (엑셀에서 바로 열리는 UTF-8 BOM)")
 
     news = sub.add_parser("news", help="연합뉴스 최신 기사 (키 없음, 기본 명령)")
     news.add_argument("--feed", "-f", nargs="+", choices=sorted(FEEDS), help="섹션 (기본 market)")
     ticker_arg(news)
-    common(news, 20)
+    common(news, "news")
 
     watch = sub.add_parser("watch", help="새 기사·공시를 실시간으로 (Ctrl+C 로 종료)")
     watch.add_argument("--feed", "-f", nargs="+", choices=sorted(FEEDS), help="섹션 (기본 market)")
@@ -304,7 +337,7 @@ def build_parser() -> argparse.ArgumentParser:
                            f"{MAX_COMPANY_DAYS}")
     dart.add_argument("--market", "-m", choices=sorted(MARKETS), help="시장")
     dart.add_argument("--corrections", action="store_true", help="정정·첨부 공시도 포함")
-    common(dart, 30)
+    common(dart, "dart")
 
     doc = sub.add_parser("doc", help="공시 원문 텍스트 (DART_API_KEY)")
     doc.add_argument("rcept_no", help="14자리 접수번호 (krx-news dart 출력의 URL 끝)")
@@ -313,7 +346,8 @@ def build_parser() -> argparse.ArgumentParser:
     search = sub.add_parser("search", help="네이버 뉴스 검색 (NAVER_CLIENT_ID/SECRET)")
     search.add_argument("query", help="검색어, 예: 삼성전자")
     ticker_arg(search)
-    common(search, 20)
+    # 네이버 약관은 검색 결과 저장을 금한다(서버 이력 조회용 21일 예외) -- 파일 저장은 주지 않는다.
+    common(search, "search", csv_file=False)
 
     sub.add_parser("mcp", help="AI 에이전트용 MCP 서버 실행 (pip install 'krx-news-client[mcp]')")
     return parser
@@ -335,6 +369,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
     if not argv or argv[0].startswith("-") and argv[0] not in {"-h", "--help", "--version"}:
         argv = ["news", *argv]
     args = parser.parse_args(argv)
+    if args.command in DEFAULT_LIMITS and args.limit is None and not getattr(args, "csv", None):
+        args.limit = DEFAULT_LIMITS[args.command]
     if args.command == "mcp":
         return _cmd_mcp(args, out)
     try:
