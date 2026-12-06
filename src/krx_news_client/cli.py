@@ -8,6 +8,7 @@
     krx-news dart --keyword 유상증자   # 최근 공시 (DART_API_KEY)
     krx-news doc 20261125000001       # 공시 원문 텍스트
     krx-news search 삼성전자           # 네이버 뉴스 검색 (NAVER_CLIENT_ID/SECRET)
+    krx-news doctor                   # 키·네트워크 점검 (키 설정이 막힐 때)
     krx-news mcp                      # AI 에이전트용 MCP 서버 (krx-news-client[mcp])
 
 표준 라이브러리 ``argparse`` 만 쓴다 -- 라이브러리 의존성을 늘리지 않는다.
@@ -25,6 +26,7 @@ from collections.abc import Sequence
 from typing import TextIO
 
 from krx_news_client.dedup import Deduplicator
+from krx_news_client.doctor import DART_SIGNUP, key_setup_hint, run_doctor
 from krx_news_client.models.schemas import KST, Disclosure, NewsArticle
 from krx_news_client.queries import (
     MARKETS,
@@ -45,10 +47,13 @@ MIN_WATCH_INTERVAL = 30
 #: DART 전체 시장 검색은 한 번에 수십 호출이다. 5분 간격이면 하루 한도의 3분의 1 안쪽.
 MIN_DART_INTERVAL = 120
 
-_DART_KEY_HELP = (
-    "DART_API_KEY 가 없습니다. https://opendart.fss.or.kr/ 에서 무료로 발급해 "
-    "`export DART_API_KEY=...` 로 넣으세요."
-)
+
+def _dart_key_help() -> str:
+    return (
+        f"DART_API_KEY 가 없습니다. 발급: {DART_SIGNUP}\n"
+        f"{key_setup_hint(['DART_API_KEY'])}\n"
+        "넣은 뒤 `krx-news doctor` 로 확인하세요."
+    )
 
 
 def _version() -> str:
@@ -133,7 +138,7 @@ def _dart_from_env() -> DartScraper:
     try:
         return DartScraper.from_env()
     except ValueError as e:
-        raise SystemExit(f"krx-news: {_DART_KEY_HELP}") from e
+        raise SystemExit(f"krx-news: {_dart_key_help()}") from e
 
 
 async def _codes(values: Sequence[str]) -> list[str]:
@@ -349,6 +354,7 @@ def build_parser() -> argparse.ArgumentParser:
     # 네이버 약관은 검색 결과 저장을 금한다(서버 이력 조회용 21일 예외) -- 파일 저장은 주지 않는다.
     common(search, "search", csv_file=False)
 
+    sub.add_parser("doctor", help="키·네트워크·선택 설치 점검 (키 값은 찍지 않음)")
     sub.add_parser("mcp", help="AI 에이전트용 MCP 서버 실행 (pip install 'krx-news-client[mcp]')")
     return parser
 
@@ -359,6 +365,7 @@ _COMMANDS = {
     "dart": _cmd_dart,
     "doc": _cmd_doc,
     "search": _cmd_search,
+    "doctor": lambda args, out: run_doctor(out),
 }
 
 
