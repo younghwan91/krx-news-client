@@ -288,7 +288,7 @@ src/krx_news_client/
   models/         NewsArticle, Disclosure, DisclosureDocument, Company
   scrapers/       base(HTTP·재시도) · dart · yonhap · naver · toss
 tests/            pytest + pytest-httpx 목 응답 (README 코드 조각도 실행합니다)
-examples/         basic_usage.py, stock_alert.py
+examples/         basic_usage.py, stock_alert.py, filings_to_csv.py
 scripts/          문서 그림 생성 (배포 패키지에는 들어가지 않습니다)
 ```
 
@@ -311,7 +311,7 @@ uv run krx-news dart -t 삼성전자 -d 30        # 실제 DART 호출 (DART_API
 | [가이드](docs/guide.md) | 동기 함수·DataFrame, 회사명 찾기, 연합뉴스·네이버·DART·토스 상세 사용법, 설계 배경, 응답 필드, 구조 |
 | [구조](ARCHITECTURE.md) | 모듈 의존·호출 흐름, 외부 API·환경 변수·오류 모델 명세 |
 | [다른 방법과 비교](docs/comparison.md) | OpenDART 직접 호출·네이버·pykrx·FinanceDataReader와 다룬 범위와 코드 비교 |
-| [예제](examples/) | 기본 사용법과 종목 알림 폴링 예제 |
+| [예제](examples/) | 기본 사용법과 종목 알림 폴링 예제, 회사명으로 1년치 공시를 엑셀용 CSV로 저장하는 `filings_to_csv.py` |
 | [변경 이력](CHANGELOG.md) | 버전별 변경 사항 |
 
 ## 같이 쓰면 좋은 것

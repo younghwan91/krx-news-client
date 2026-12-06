@@ -27,6 +27,10 @@
 - **`to_dataframe()`와 `krx-news-client[pandas]`.** 뉴스·공시·회사 목록을 pandas DataFrame으로 바꾼다.
   시각 열은 KST tz를 그대로 가지고, 읽기 쉬운 열(`published_at`·`source`·`company`·`ticker`·`title`·`url`)이
   앞에 온다. pandas는 선택 설치이고, 없으면 설치 방법을 담은 `ImportError`를 낸다.
+- **예제 `examples/filings_to_csv.py`.** `python examples/filings_to_csv.py 삼성전자 [--days 365]`가 그 회사의
+  공시를 `get_disclosures` + `to_dataframe`으로 받아 `삼성전자_공시.csv`(`utf-8-sig`, 엑셀에서 한글이 깨지지
+  않음)로 저장하고, 제목에 자주 나온 말 상위 5개와 건수를 찍는다. 키가 없으면 `krx-news doctor`를 안내하고
+  끝낸다. 2026-12-07 실제 DART로 삼성전자 365일치 2,865건을 저장해 확인했다.
 - **CLI `--csv FILE`.** `news`·`dart` 결과를 엑셀에서 바로 열리는 UTF-8 BOM CSV로 저장한다. `search`에는
   넣지 않았다 -- 네이버 검색 API 약관이 결과 저장을 금한다.
 - **`krx-news doctor`.** 연합뉴스 RSS 접속, DART 키(오늘 날짜로 한 번 호출), 네이버 키(설정했을 때만 한 번
