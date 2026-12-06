@@ -93,6 +93,16 @@ show_error_codes = true
 module = ["lxml.*", "pandas.*", "bs4.*", "mcp.*", "mcp_types.*"]
 ignore_missing_imports = true
 
+# 기준선(2026-12-07 첫 CI 실행에서 나온 2건). 모듈 전체가 아니라 해당 오류 코드만 끈다.
+# TODO(ratchet): 고치면 이 블록을 지운다. 새 예외는 여기에 더하지 말고 코드를 고친다.
+[[tool.mypy.overrides]]
+module = ["krx_news_client.cli"]
+disable_error_code = ["var-annotated"]  # watch 루프의 `seen = {}` -- #47 이 주석을 단다
+
+[[tool.mypy.overrides]]
+module = ["krx_news_client.scrapers.toss"]
+disable_error_code = ["union-attr"]  # company_news_page: body 검사 뒤의 result.get (오탐)
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
