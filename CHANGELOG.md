@@ -69,6 +69,11 @@
 
 ### Fixed
 
+- **DART 점검 페이지·깨진 zip 이 엉뚱한 예외로 나오던 문제(#55).** `list.json` 이 JSON 대신 점검 안내 HTML 을
+  주면 `JSONDecodeError`(= `ValueError`)가 나서 CLI 는 "잘못된 인자"처럼 종료 코드 2, MCP 는 인자를 고치라는
+  신호를 줬다. 잘린 zip 은 `BadZipFile`, 빈 회사 목록 zip 은 `IndexError` 트레이스백이었다. 이제 모두
+  `DartAPIError`(content-type·"broken"·"empty" 를 담은 메시지, 키 값 없음)이고 CLI 종료 코드는 1 이다. 관용 경로
+  (`scrape_disclosures` 기본값)는 지금처럼 로그를 남기고 넘어간다.
 - **`--csv` 수식 주입(#54).** 셀이 `=`·`+`·`-`·`@`·탭·CR 로 시작하면 그대로 써서 엑셀이 수식으로 실행했다
   (기사 제목·요약은 제3자 콘텐츠다. "-3% 급락" 같은 제목은 `#NAME?` 으로 보였다). 이제 그런 문자열 앞에 `'` 를
   붙인다(OWASP CSV Injection 권고). bool·숫자·빈 값과 `--json` 출력은 그대로다.
