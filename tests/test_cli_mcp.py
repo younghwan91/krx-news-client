@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from krx_news_client import DartScraper, Deduplicator, YonhapScraper
-from krx_news_client.cli import main, watch_once
+from krx_news_client.cli import ARTICLE_FIELDS, DISCLOSURE_FIELDS, main, watch_once
 from krx_news_client.queries import disclosure_text, recent_disclosures, stock_code
 from krx_news_client.scrapers.base import BaseScraper
 from tests.conftest import CORP_CODE_URL, corp_code_zip
@@ -206,6 +206,21 @@ def test_cli_watch_once_shows_news_and_disclosures(sources):
     assert code == 0
     assert "KS인더스트리" in out and "자기주식취득결정" in out
     assert "[기재정정]" not in out
+
+
+def test_cli_watch_once_json_lines(sources):
+    code, out = _run(["watch", "--once", "--json", "--ticker", "005930", "101000"])
+    assert code == 0
+    rows = [json.loads(line) for line in out.splitlines()]  # 제목 줄 없이 모든 줄이 JSON
+    news = [r for r in rows if r["kind"] == "news"]
+    disclosures = [r for r in rows if r["kind"] == "disclosure"]
+    assert len(news) + len(disclosures) == len(rows)
+    assert any("KS인더스트리" in r["title"] for r in news)
+    assert set(news[0]) == {"kind", *ARTICLE_FIELDS}
+    # [기재정정] 000001 은 빠지고, 오래된 것부터
+    assert [r["rcept_no"] for r in disclosures] == ["20261126000003", "20261126000004"]
+    assert set(disclosures[0]) == {"kind", *DISCLOSURE_FIELDS}
+    assert "자기주식취득결정" in out  # ensure_ascii=False: 한글을 \uXXXX 로 바꾸지 않는다
 
 
 @pytest.mark.parametrize("argv", [["watch", "-i", "5"], ["watch", "--dart-interval", "10"]])
