@@ -312,6 +312,7 @@ uv run krx-news dart -t 삼성전자 -d 30        # 실제 DART 호출 (DART_API
 | [가이드](docs/guide.md) | 동기 함수·DataFrame, 회사명 찾기, 연합뉴스·네이버·DART·토스 상세 사용법, 설계 배경, 응답 필드, 구조 |
 | [구조](ARCHITECTURE.md) | 모듈 의존·호출 흐름, 외부 API·환경 변수·오류 모델 명세 |
 | [다른 방법과 비교](docs/comparison.md) | OpenDART 직접 호출·네이버·pykrx·FinanceDataReader와 다룬 범위와 코드 비교 |
+| [공시 제목 용어집](docs/glossary.md) | `keyword`·`-k`에 넣을 자주 나오는 DART 공시 제목 키워드와 영어 뜻, 정정·첨부 표시 |
 | [예제](examples/) | 기본 사용법과 종목 알림 폴링 예제, 회사명으로 1년치 공시를 엑셀용 CSV로 저장하는 `filings_to_csv.py` |
 | [변경 이력](CHANGELOG.md) | 버전별 변경 사항 |
 
