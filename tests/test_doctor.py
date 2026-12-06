@@ -141,3 +141,31 @@ def test_cli_survives_a_cp949_stdout(yonhap_ok, monkeypatch):
     assert main(["doctor"]) == 0
     stream.flush()
     assert "연합뉴스".encode("cp949") in raw.getvalue()
+
+
+def _key_url(key: str) -> re.Pattern[str]:
+    return re.compile(rf"https://opendart\.fss\.or\.kr/api/list\.json\?crtfc_key={key}&.*")
+
+
+def test_every_backup_dart_key_is_checked(yonhap_ok):
+    # 실제 호출은 키를 번갈아 쓴다. 예비 키 오타는 두 번에 한 번 실패하므로 따로 본다(#57).
+    yonhap_ok.add_response(url=_key_url("good-key"), json={"status": "013", "message": "no data"})
+    yonhap_ok.add_response(
+        url=_key_url("typo-key"), json={"status": "010", "message": "등록되지 않은 키입니다."}
+    )
+    code, out = _doctor({"DART_API_KEY": "good-key", "DART_API_KEY_2": "typo-key"})
+    assert code == 1
+    assert re.search(r"✓ DART 키 1\s+DART_API_KEY 동작합니다", out)
+    assert re.search(r"✗ DART 키 2\s+DART_API_KEY_2: DART 가 거절했습니다: .*010", out)
+    assert "DART_API_KEY_2 값을 다시 확인하세요" in out
+    assert "good-key" not in out and "typo-key" not in out  # 키 값은 찍지 않는다
+
+
+def test_two_good_dart_keys_pass(yonhap_ok):
+    yonhap_ok.add_response(
+        url=LIST_URL, json={"status": "013", "message": "no data"}, is_reusable=True
+    )
+    code, out = _doctor({"DART_API_KEY": "a", "DART_API_KEY_3": "c"})
+    assert code == 0
+    assert "DART 키 1" in out and "DART 키 2" in out and "DART_API_KEY_3 동작합니다" in out
+    assert len(yonhap_ok.get_requests(url=LIST_URL)) == 2

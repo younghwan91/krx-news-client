@@ -221,8 +221,8 @@ class TestDartListStatus:
 
     async def test_reversed_range_makes_no_request(self, httpx_mock):
         async with DartScraper("k") as dart:
-            rows = await dart.search_disclosures_range(bgn_de="20261231", end_de="20260101")
-        assert rows == []
+            with pytest.raises(ValueError, match="is after end"):  # 조용한 0건 대신(#56)
+                await dart.search_disclosures_range(bgn_de="20261231", end_de="20260101")
         assert httpx_mock.get_requests() == []
 
     async def test_scrape_maps_null_fields_to_empty(self, httpx_mock):

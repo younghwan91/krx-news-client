@@ -40,8 +40,16 @@ class TestQuarterRanges:
     def test_single_day(self):
         assert quarter_ranges("20260105", "20260105") == [("20260105", "20260105")]
 
-    def test_empty_when_reversed(self):
-        assert quarter_ranges("20260105", "20260101") == []
+    def test_reversed_range_is_an_error(self):
+        # 조용한 0건이면 백필이 그 기간을 "공시 없음"으로 적재한다(#56).
+        with pytest.raises(ValueError, match="is after end"):
+            quarter_ranges("20260105", "20260101")
+
+    async def test_reversed_backfill_sends_no_request(self, httpx_mock):
+        async with DartScraper(api_key="k") as scraper:
+            with pytest.raises(ValueError, match="is after end"):
+                await scraper.search_disclosures_range(bgn_de="20261231", end_de="20260101")
+        assert httpx_mock.get_requests() == []
 
 
 class TestIsCorrection:

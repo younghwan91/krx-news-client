@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 
 from krx_news_client.companies import check_ticker, load_companies, looks_like_code
-from krx_news_client.models.schemas import KST, Disclosure
+from krx_news_client.models.schemas import KST, Company, Disclosure
 from krx_news_client.scrapers.dart import DartScraper
 from krx_news_client.scrapers.toss import normalize_stock_code, ticker_list
 
@@ -161,30 +161,62 @@ async def recent_disclosures(
     today = datetime.now(tz=KST)
     bgn_de = (today - timedelta(days=days)).strftime("%Y%m%d")
     end_de = today.strftime("%Y%m%d")
+    companies: list[Company] = []
     if per_company:
         directory = await load_companies(dart)
         companies = list(dict.fromkeys(directory.resolve(t) for t in checked))
         codes = {c.stock_code for c in companies}
+    else:
+        codes = set(await ticker_codes(checked, dart))
+
+    def keep(d: Disclosure) -> bool:
+        """종목·키워드·정정 조건에 맞는가.
+
+        Args:
+            d: 검사할 공시.
+
+        Returns:
+            남길 공시면 True.
+        """
+        return (
+            (not codes or d.ticker in codes)
+            and (not keyword or keyword in d.title)
+            and (include_corrections or not d.is_correction)
+        )
+
+    def enough(found: list[Disclosure]) -> bool:
+        """남은 페이지가 결과(접수번호 상위 ``limit`` 건)를 더는 바꿀 수 없는가.
+
+        DART ``list.json`` 은 접수일 내림차순으로 준다(2026-12-07 실제 요청으로 확인:
+        페이지를 넘겨도 날짜가 거꾸로 가지 않는다). 같은 날 안에서는 접수번호 순서가
+        아니라서, ``limit`` 번째 공시의 접수일보다 이른 날짜가 나온 뒤에야 멈춘다.
+        접수번호 앞 8자리가 접수일이다.
+
+        Args:
+            found: 지금까지 받은 공시(DART 응답 순서).
+
+        Returns:
+            더 받을 필요가 없으면 True. ``limit`` 이 None 이면 언제나 False.
+        """
+        if limit is None:
+            return False
+        kept = sorted((d.rcept_no for d in found if keep(d)), reverse=True)
+        return len(kept) >= limit and found[-1].rcept_no[:8] < kept[limit - 1][:8]
+
+    if per_company:
         by_no: dict[str, Disclosure] = {}
         for company in companies:
             for d in await dart.scrape_disclosures(
                 bgn_de=bgn_de, end_de=end_de, corp_cls=corp_cls, corp_code=company.corp_code,
-                strict=strict,
+                strict=strict, stop_when=enough,
             ):
                 by_no.setdefault(d.rcept_no, d)
         items = list(by_no.values())
     else:
-        codes = set(await ticker_codes(checked, dart))
         items = await dart.scrape_disclosures(
-            bgn_de=bgn_de, end_de=end_de, corp_cls=corp_cls, strict=strict
+            bgn_de=bgn_de, end_de=end_de, corp_cls=corp_cls, strict=strict, stop_when=enough
         )
-    picked = [
-        d
-        for d in items
-        if (not codes or d.ticker in codes)
-        and (not keyword or keyword in d.title)
-        and (include_corrections or not d.is_correction)
-    ]
+    picked = [d for d in items if keep(d)]
     # rcept_dt 에 시각이 없어 같은 날끼리는 접수번호가 곧 접수 순서다.
     picked.sort(key=lambda d: d.rcept_no, reverse=True)
     return picked if limit is None else picked[:limit]
