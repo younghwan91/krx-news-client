@@ -90,6 +90,7 @@ After `pip install krx-news-client` (0.6.0 or later) the same command is `krx-ne
 | `krx-news dart -t 삼성전자 -d 365 --csv 삼성전자.csv` | Saves the result as a CSV that opens in Excel as is (`news` too) | `DART_API_KEY` |
 | `krx-news doc 20261126000830` | The filing document for a receipt number, as plain text | `DART_API_KEY` |
 | `krx-news search 삼성전자` | Naver news search, with source links | `NAVER_CLIENT_ID`, `_SECRET` |
+| `krx-news doctor` | Checks keys, network and optional installs; for a missing key it shows where to get it and the command for your OS (PowerShell on Windows). Never prints key values | none |
 
 ## AI Agents (MCP)
 

@@ -29,6 +29,10 @@
   앞에 온다. pandas는 선택 설치이고, 없으면 설치 방법을 담은 `ImportError`를 낸다.
 - **CLI `--csv FILE`.** `news`·`dart` 결과를 엑셀에서 바로 열리는 UTF-8 BOM CSV로 저장한다. `search`에는
   넣지 않았다 -- 네이버 검색 API 약관이 결과 저장을 금한다.
+- **`krx-news doctor`.** 연합뉴스 RSS 접속, DART 키(오늘 날짜로 한 번 호출), 네이버 키(설정했을 때만 한 번
+  호출), pandas·mcp 설치를 한 화면에 보여 준다. 키 값은 찍지 않는다. 빠진 키는 발급처와 OS에 맞는 설정
+  명령(Windows는 PowerShell `$env:`·`setx`, 그 밖은 `export`)을 보여 준다. 켜 둔 것이 동작하지 않을 때만
+  종료 코드 1이다(키 없음은 선택). CLI의 "키 없음" 오류도 같은 OS별 안내를 쓴다.
 
 ### Changed
 
@@ -36,6 +40,9 @@
 
 ### Fixed
 
+- **Windows에서 CLI 출력을 파일·파이프로 돌려도 멈추지 않는다.** 그때 stdout은 cp949라 ✓·이모지·일부 한자를
+  못 쓴다. 지금까지는 `UnicodeEncodeError`가 `ValueError`로 잡혀 "잘못된 인자"(종료 코드 2)처럼 끝났다. CLI가
+  표준 출력을 쓸 때는 못 쓰는 글자만 `?`로 바꾼다(인코딩은 그대로).
 - **토스 차단 시작일 정정: 2026-11-26 → 2026-10-30 무렵.** quant-airflow 일일 수집의 마지막 성공이
   2026-10-29 17:23(KST), 첫 `400` 이 10-30 17:10 이었다(11-26 은 원인을 처음 확인한 날). 2026-12-06
   재확인: 대시보드(`POST /api/v1/dashboard/wts/news`)·종목별(`GET /api/v2/news/companies/{code}`) 모두
