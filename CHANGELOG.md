@@ -29,6 +29,10 @@
   앞에 온다. pandas는 선택 설치이고, 없으면 설치 방법을 담은 `ImportError`를 낸다.
 - **CLI `--csv FILE`.** `news`·`dart` 결과를 엑셀에서 바로 열리는 UTF-8 BOM CSV로 저장한다. `search`에는
   넣지 않았다 -- 네이버 검색 API 약관이 결과 저장을 금한다.
+- **`krx-news dart --since YYYY-MM-DD`.** 며칠인지 세는 대신 날짜로 기간을 준다(`--since 2026-01-01`).
+  오늘(KST)까지의 날짜 수로 바꿔 `recent_disclosures(days=...)`에 넘기므로 기간 제한(전 종목 7일, 종목을 주면
+  3660일)은 `-d`와 같다. `-d`와 같이 주면 argparse 오류, 형식이 틀리거나 미래 날짜면 트레이스백 없이 한 줄
+  오류(종료 코드 2)다. 아무것도 주지 않을 때의 기본(`-d 1`, 어제·오늘)은 그대로다.
 - **`krx-news doctor`.** 연합뉴스 RSS 접속, DART 키(오늘 날짜로 한 번 호출), 네이버 키(설정했을 때만 한 번
   호출), pandas·mcp 설치를 한 화면에 보여 준다. 키 값은 찍지 않는다. 빠진 키는 발급처와 OS에 맞는 설정
   명령(Windows는 PowerShell `$env:`·`setx`, 그 밖은 `export`)을 보여 준다. 켜 둔 것이 동작하지 않을 때만
