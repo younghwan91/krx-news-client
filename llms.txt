@@ -4,18 +4,18 @@
 
 Install `pip install krx-news-client`, Python 3.11+, import name `krx_news_client`.
 
-CLI: `uvx krx-news-client` prints the latest Yonhap Market+ articles with no key; `krx-news watch -t 005930`, `krx-news dart -k 자기주식`, `krx-news doc <rcept_no>`, `krx-news search 삼성전자`, `--json`.
+CLI: `uvx krx-news-client` prints the latest Yonhap Market+ articles with no key; `krx-news watch -t 005930`, `krx-news dart -k 자기주식`, `krx-news dart -t 현대자동차 -d 365`, `krx-news doc <rcept_no>`, `krx-news search 삼성전자`, `--json`.
 MCP server (DART only, read-only): `claude mcp add krx-news -e DART_API_KEY=... -- uvx --from 'krx-news-client[mcp]' krx-news-client-mcp`; tools `recent_disclosures` and `read_disclosure`. News sources are not exposed over MCP because their terms forbid AI use.
 
 Rules for writing code against this library:
 
-- One-off calls are synchronous: `get_news(tickers=[...], limit=...)` (Yonhap, no key), `get_disclosures(["005930"], keyword=..., days=0..7)`, `read_disclosure(rcept_no)`, `search_news("삼성전자", tickers=["005930"])`. They work in scripts and in Jupyter.
+- One-off calls are synchronous: `get_news(tickers=[...], limit=...)` (Yonhap, no key), `get_disclosures(["005930" or "삼성전자"], keyword=..., days=...)` (days up to 3660 with at most 10 tickers, up to 7 for the whole market), `find_company("현대자동차")`, `read_disclosure(rcept_no)`, `search_news("삼성전자", tickers=["005930"])`. They work in scripts and in Jupyter.
 - Polling loops and backfills use the async classes: `async with DartScraper.from_env() as dart, YonhapScraper() as yna, NaverNewsScraper.from_env() as naver:`. In a script wrap it in `asyncio.run(main())`.
 - `DartScraper.from_env()` reads `DART_API_KEY` (free key from https://opendart.fss.or.kr). `NaverNewsScraper.from_env()` reads `NAVER_CLIENT_ID` and `NAVER_CLIENT_SECRET` (free, https://developers.naver.com/apps/#/register, enable "Search"). Never hard-code or print keys. `YonhapScraper()` needs no key.
 - Main calls: `dart.scrape_disclosures()` (yesterday and today, newest first), `dart.fetch_document(rcept_no)`, `yna.scrape_news(["market"])`, `naver.search_news("삼성전자", tickers=["005930"], since=date(...))`. Results are newest first.
 - Terms: Yonhap RSS is for personal, non-commercial use and forbids AI use; Naver Search API results must not be stored (beyond 21 days), cached, given to third parties or fed to AI. For LLM input or backtest storage use DART filings.
 - Toss Securities blocks session-less requests since about 2026-10-30 (still blocked 2026-12-06): `TossScraper` raises `TossBlockedError`. Do not try to bypass it.
-- Stock codes are 6 characters (`005930`); an invalid code or page size raises `ValueError`. Toss pages start at 1, page size is at most 100, and the offset limit is 10,000.
+- Stock codes are 6 characters (`005930`). DART functions and `-t` in the CLI also take DART's formal company name (`현대자동차`, not `현대차`); an unknown name raises `ValueError` listing close names, and same-name companies resolve to the most recently updated one. An invalid code or page size raises `ValueError`. Toss pages start at 1, page size is at most 100, and the offset limit is 10,000.
 - A changed Toss response shape raises `TossResponseError` instead of returning an empty list; DART daily quota exhaustion raises `DartQuotaExceededError`. Do not treat an exception as "no news".
 - `Deduplicator().filter_new(items)` drops items already seen in a polling loop; `Disclosure.is_correction` marks correction filings.
 - Strict vs tolerant: `search_disclosures*` raises on errors (for backfills), `scrape_disclosures` logs and continues (for polling). Do not mix them up.

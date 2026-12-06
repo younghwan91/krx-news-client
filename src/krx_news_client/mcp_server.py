@@ -21,6 +21,7 @@ import sys
 from collections.abc import Sequence
 
 from krx_news_client.queries import (
+    MAX_COMPANY_DAYS,
     MAX_DAYS,
     disclosure_row,
     disclosure_text,
@@ -30,10 +31,12 @@ from krx_news_client.scrapers.dart import DartAPIError, DartQuotaExceededError, 
 
 _INSTRUCTIONS = f"""\
 한국 상장사 DART 전자공시를 읽는 도구입니다.
-1) recent_disclosures 로 최근 공시를 찾고(종목코드·제목 키워드·시장으로 거름),
+1) recent_disclosures 로 최근 공시를 찾고(종목코드나 회사명·제목 키워드·시장으로 거름),
 2) read_disclosure 에 그 결과의 rcept_no 를 넣어 원문 본문을 읽습니다.
-기간은 최대 {MAX_DAYS}일입니다. 전체 시장 검색이라 하루치에도 DART 호출이 수십 번 들므로
-종목·키워드를 좁혀 부르세요. 공시 접수일은 KST 날짜이고 시각은 없습니다.
+종목을 주면 회사별로 검색해 최대 {MAX_COMPANY_DAYS}일까지 볼 수 있습니다. 종목 없이
+전체 시장을 볼 때는 하루치에도 DART 호출이 수십 번 들어 최대 {MAX_DAYS}일입니다.
+회사명은 DART 정식 이름이어야 합니다(현대차가 아니라 현대자동차). 틀리면 오류에 후보가 나옵니다.
+공시 접수일은 KST 날짜이고 시각은 없습니다.
 답할 때 공시 URL(dart.fss.or.kr)을 출처로 함께 보여 주세요. 투자 권유는 하지 마세요.
 """
 
@@ -99,10 +102,12 @@ def build_server(dart_factory=DartScraper.from_env):
         """Recent Korean DART filings (공시), newest first.
 
         Args:
-            ticker: 6-digit KRX code such as "005930" (Samsung Electronics). Omit for all.
+            ticker: 6-digit KRX code such as "005930", or the company name as DART lists it
+                such as "삼성전자" or "현대자동차" (not "현대차"). Omit for the whole market.
             keyword: Text the filing title must contain, in Korean, e.g. "유상증자" (rights
                 offering), "자기주식" (buyback), "공급계약" (supply contract), "배당" (dividend).
-            days: 0 = today only, 1 = yesterday and today (default), up to 7.
+            days: 0 = today only, 1 = yesterday and today (default). Up to 3660 with a
+                ticker, up to 7 for the whole market.
             market: "kospi", "kosdaq", "konex" or "etc".
             include_corrections: Include amended (정정) filings.
             limit: Maximum rows, default 30.

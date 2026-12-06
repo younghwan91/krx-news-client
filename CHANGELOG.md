@@ -12,6 +12,19 @@
   Jupyter에서는 별도 스레드의 새 루프에서 돈다. `get_news`는 피드를 못 읽으면 빈 리스트 대신 예외를 올린다.
   README 빠른 시작이 `async with` 없이 세 줄이 됐다. 2026-12-06 실제 연합뉴스 RSS·DART로 확인했다.
 
+- **종목명으로 찾기.** `get_disclosures(["삼성전자"])`, `krx-news dart -t 현대자동차`, MCP
+  `recent_disclosures(ticker="삼성전자")`처럼 종목코드 자리에 DART 회사명을 쓴다. `find_company()`·
+  `CompanyDirectory`·`Company`·`DartScraper.fetch_companies()`(DART 고유번호 목록 `corpCode.xml`, 상장사만)를
+  더했다. 목록(zip 3.6MB)은 프로세스 메모리에 하루 두고 디스크에는 쓰지 않는다. 이름은 DART 정식 이름과
+  같아야 하고(띄어쓰기·영문 대소문자 무시), 못 찾으면 가까운 이름을 담은 `ValueError`("현대차" → 현대차증권
+  (001500), 현대자동차(005380)). 같은 이름이 둘이면(옛 법인과 합병 뒤 법인, 예: 삼성물산 000830·028260)
+  DART 변경일이 최근인 곳을 고르고, 변경일까지 같으면 오류를 낸다. 6자리 영숫자 이름(SIMPAC 등)은 숫자로
+  시작하지 않아 코드로 오인하지 않는다.
+- **종목을 주면 회사별로 검색한다.** 종목이 10개 이하면 `list.json`을 `corp_code`로 불러 회사마다 보통
+  한 번 호출로 끝나고, DART의 3개월 기간 제한이 없어 `days`를 최대 3660(약 10년)까지 받는다. 전 종목이거나
+  11개 이상이면 지금처럼 전체 시장을 받아 거르고 최대 7일이다. `search_disclosures`·`scrape_disclosures`에
+  `corp_code` 인자를 더했다. 2026-12-06 실제 DART로 확인했다(삼성전자 2016~2026 구간 `000`, 5,621건).
+
 ### Changed
 
 - `DartScraper.from_env()`가 키가 없을 때 내는 `ValueError`에 발급처(opendart.fss.or.kr)를 적는다.

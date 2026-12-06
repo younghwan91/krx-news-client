@@ -17,7 +17,8 @@ from datetime import date, datetime
 from typing import Any, TypeVar
 
 from krx_news_client import queries
-from krx_news_client.models.schemas import Disclosure, NewsArticle
+from krx_news_client.companies import load_companies
+from krx_news_client.models.schemas import Company, Disclosure, NewsArticle
 from krx_news_client.scrapers.dart import DartScraper
 from krx_news_client.scrapers.naver import NaverNewsScraper
 from krx_news_client.scrapers.yonhap import DEFAULT_FEEDS, YonhapScraper
@@ -104,9 +105,10 @@ def get_disclosures(
     """최근 DART 공시, 최신 접수 순. ``DART_API_KEY``(또는 ``api_key``)가 필요하다.
 
     Args:
-        tickers: 6자리 종목코드들(``["005930"]``). 비우면 전 종목.
+        tickers: 6자리 종목코드나 DART 회사명(``["005930", "현대자동차"]``). 비우면 전 종목.
         keyword: 공시 제목에 들어 있어야 할 말(``"유상증자"``·``"자기주식"``).
-        days: 0 이면 오늘만, 1(기본)이면 어제·오늘, 최대 7.
+        days: 0 이면 오늘만, 1(기본)이면 어제·오늘. 전 종목은 최대 7일, 종목을 10개까지
+            주면 회사별로 검색해 최대 3660일(약 10년).
         market: ``"kospi"``·``"kosdaq"``·``"konex"``·``"etc"``.
         include_corrections: True 면 정정·첨부 공시도 넣는다.
         limit: 최대 건수. None 이면 전부.
@@ -137,5 +139,19 @@ def read_disclosure(rcept_no: str, *, max_chars: int = 8000, api_key: str | None
     async def fetch() -> str:
         async with _dart(api_key) as dart:
             return await queries.disclosure_text(dart, rcept_no, max_chars=max_chars)
+
+    return _run(fetch())
+
+
+def find_company(name_or_code: str, *, api_key: str | None = None) -> Company:
+    """종목코드나 DART 회사명으로 상장사를 찾는다. ``DART_API_KEY``(또는 ``api_key``)가 필요하다.
+
+    회사명은 DART 의 정식 이름이다(``"현대차"`` 가 아니라 ``"현대자동차"``). 못 찾으면 가까운
+    이름을 담은 ``ValueError``. 회사 목록(약 3.6MB)은 처음 한 번 받아 하루 동안 메모리에 둔다.
+    """
+
+    async def fetch() -> Company:
+        async with _dart(api_key) as dart:
+            return (await load_companies(dart)).resolve(name_or_code)
 
     return _run(fetch())

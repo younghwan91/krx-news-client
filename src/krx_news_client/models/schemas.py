@@ -94,3 +94,15 @@ class DisclosureDocument(BaseModel):
     filename: str
     html: str = Field(description="원문 마크업(DART HTML/XML) 그대로")
     text: str = Field(description="태그·스타일을 걷어낸 본문 텍스트")
+
+
+class Company(BaseModel):
+    """DART 고유번호 목록(``corpCode.xml``)의 상장사 한 곳."""
+
+    model_config = {"frozen": True}
+
+    corp_code: str = Field(description="DART 고유번호(8자리). 회사별 공시 검색 키")
+    name: str = Field(description="DART 회사명(정식 이름, 예: 현대자동차)")
+    stock_code: str = Field(description="종목코드(6자리)")
+    eng_name: str = Field(default="", description="영문 회사명")
+    modify_date: str = Field(default="", description="DART 최종 변경일(YYYYMMDD)")
