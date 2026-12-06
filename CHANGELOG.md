@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-07
+
 ### Added
 
 - **`await` 없이 부르는 동기 함수.** `get_news()`(연합뉴스, 키 없음)·`get_disclosures()`(최근 0~7일 DART)·

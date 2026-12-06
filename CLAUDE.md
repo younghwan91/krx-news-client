@@ -30,7 +30,7 @@ uv run --extra dev --with mypy mypy        # CI typecheck 잡. 오류를 끄는 
 - 소비자: daytrade-it·scalp-it(`krx-news-client>=0.4.0`, PyPI), quant-airflow Docker 이미지(git sha 고정 86cc785).
   scalp-it 은 사전등록 연구라 `is_correction` 의 정정 표시 목록이 바뀌면 그쪽 테스트가 일부러 실패한다.
 - 버전은 `pyproject.toml` + `CHANGELOG.md`. 태그 `vX.Y.Z` 푸시 → `publish.yml` 이 PyPI 배포. **태그·배포는 사용자가 정한다** —
-  자율 작업은 PR 머지까지 하고 "태그는 사용자 몫"으로 보고한다(0.4.0 은 사용자 지시로 배포, 0.5.0 은 main 에만 있고 PyPI 미배포).
+  자율 작업은 PR 머지까지 하고 "태그는 사용자 몫"으로 보고한다(0.4.0·0.7.0 은 사용자 지시로 배포, 0.5.0 은 main 에만 있고 PyPI 미배포).
 - DART 키(`DART_API_KEY`, `_2`, `_3`)는 `~/git/quant-airflow/.env` 에 있고 Airflow 수집과 같은 키다(키당 일 20,000건).
   실 API 로 대량 백필을 돌리면 그날 수집 한도를 먹는다 — 사용자 확인 후에.
 - 공개 레포다. 커밋·README 에 키·사내 정보를 넣지 않는다.
