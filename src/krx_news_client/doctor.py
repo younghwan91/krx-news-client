@@ -30,7 +30,20 @@ OK, FAIL, SKIP = "✓", "✗", "–"
 
 
 def key_setup_hint(names: Sequence[str], *, platform: str | None = None) -> str:
-    """환경변수를 넣는 명령. Windows 는 PowerShell, 그 밖은 셸 ``export``."""
+    """환경변수를 넣는 명령. Windows 는 PowerShell, 그 밖은 셸 ``export``.
+
+    키 값 자리는 ``발급받은값`` 으로 비워 둔다. Windows 는 지금 창에서만 쓰는
+    ``$env:`` 와 새 창부터 남는 ``setx`` 를, 그 밖은 ``export`` 와 셸 설정
+    파일(``~/.zshrc``·``~/.bashrc``)에 넣으라는 안내를 함께 준다.
+
+    Args:
+        names: 설정할 환경변수 이름들(예: ``["DART_API_KEY"]``).
+        platform: ``sys.platform`` 형식의 OS 이름. None 이면 지금 OS.
+            ``win`` 으로 시작하면 Windows 로 본다.
+
+    Returns:
+        두 줄짜리 안내 문자열.
+    """
     platform = platform or sys.platform
     if platform.startswith("win"):
         now = "; ".join(f'$env:{n}="발급받은값"' for n in names)
@@ -44,23 +57,56 @@ def key_setup_hint(names: Sequence[str], *, platform: str | None = None) -> str:
 
 
 def _version() -> str:
+    """패키지 버전(``cli._version``). cli 가 이 모듈을 import 하므로 lazy import 한다.
+
+    Returns:
+        설치된 버전, 소스 트리에서 돌리면 ``"0+unknown"``.
+    """
     from krx_news_client.cli import _version as cli_version
 
     return cli_version()
 
 
 def _pad(text: str, width: int) -> str:
-    """터미널 폭 기준으로 채운다(한글은 2칸)."""
+    """터미널 폭 기준으로 채운다(한글은 2칸).
+
+    Args:
+        text: 채울 글.
+        width: 맞출 터미널 칸 수.
+
+    Returns:
+        뒤에 공백을 붙인 글. 이미 ``width`` 이상이어도 공백 한 칸은 붙인다.
+    """
     used = sum(2 if unicodedata.east_asian_width(ch) in "WF" else 1 for ch in text)
     return text + " " * max(1, width - used)
 
 
 class _Report:
+    """점검 결과를 한 줄씩 쓰고, 실패가 있었는지 기억한다.
+
+    Attributes:
+        out: 결과를 쓸 스트림.
+        failed: ``FAIL`` 줄을 한 번이라도 썼으면 참(종료 코드 1).
+    """
+
     def __init__(self, out: TextIO) -> None:
+        """빈 보고서를 만든다.
+
+        Args:
+            out: 결과를 쓸 스트림.
+        """
         self.out = out
         self.failed = False
 
     def line(self, mark: str, name: str, message: str, hint: str = "") -> None:
+        """점검 한 줄과, 있으면 들여쓴 안내 줄들을 쓴다.
+
+        Args:
+            mark: ``OK``·``FAIL``·``SKIP`` 중 하나. ``FAIL`` 이면 ``failed`` 를 켠다.
+            name: 점검 항목 이름(16칸에 맞춰 채운다).
+            message: 결과 설명.
+            hint: 다음에 할 일. 여러 줄이면 줄마다 네 칸 들여 쓴다.
+        """
         if mark == FAIL:
             self.failed = True
         print(f"{mark} {_pad(name, 16)}{message}", file=self.out)
@@ -69,6 +115,13 @@ class _Report:
 
 
 async def _check_yonhap(report: _Report) -> None:
+    """연합뉴스 마켓+ RSS 를 한 번 받아 본다(키 없음).
+
+    어떤 예외든 잡아 ``FAIL`` 한 줄(네트워크·방화벽 안내)로 남긴다.
+
+    Args:
+        report: 결과를 쓸 보고서.
+    """
     try:
         async with YonhapScraper() as yna:
             articles = await yna.fetch_feed("market")
@@ -79,6 +132,16 @@ async def _check_yonhap(report: _Report) -> None:
 
 
 async def _check_dart(report: _Report, env: Mapping[str, str], platform: str) -> None:
+    """DART 키로 오늘 공시 목록 한 건을 요청해 본다.
+
+    키가 없으면 ``SKIP`` 과 발급·설정 안내, 한도 소진·DART 거절·연결 실패는
+    각각 ``FAIL`` 로 남긴다. 예외는 밖으로 내보내지 않는다.
+
+    Args:
+        report: 결과를 쓸 보고서.
+        env: 키를 읽을 환경변수.
+        platform: 설정 안내를 고를 OS 이름(``key_setup_hint`` 참고).
+    """
     try:
         dart = DartScraper.from_env(env=env)
     except ValueError:
@@ -106,6 +169,16 @@ async def _check_dart(report: _Report, env: Mapping[str, str], platform: str) ->
 
 
 async def _check_naver(report: _Report, env: Mapping[str, str], platform: str) -> None:
+    """네이버 검색 키로 "증시" 검색 한 건을 요청해 본다.
+
+    ID·Secret 중 하나라도 비면 ``SKIP`` 과 발급·설정 안내, 네이버 거절·연결
+    실패는 ``FAIL`` 로 남긴다. 예외는 밖으로 내보내지 않는다.
+
+    Args:
+        report: 결과를 쓸 보고서.
+        env: 키를 읽을 환경변수.
+        platform: 설정 안내를 고를 OS 이름(``key_setup_hint`` 참고).
+    """
     names = ["NAVER_CLIENT_ID", "NAVER_CLIENT_SECRET"]
     if not all(str(env.get(n) or "").strip() for n in names):
         report.line(
@@ -126,6 +199,11 @@ async def _check_naver(report: _Report, env: Mapping[str, str], platform: str) -
 
 
 def _check_extras(report: _Report) -> None:
+    """선택 설치(``pandas``·``mcp`` extra)가 있는지 본다. 없으면 설치 명령을 안내한다.
+
+    Args:
+        report: 결과를 쓸 보고서.
+    """
     for module, extra, purpose in (
         ("pandas", "pandas", "to_dataframe"),
         ("mcp", "mcp", "AI 에이전트용 MCP 서버"),
@@ -140,7 +218,20 @@ def _check_extras(report: _Report) -> None:
 async def run_doctor(
     out: TextIO, *, env: Mapping[str, str] | None = None, platform: str | None = None
 ) -> int:
-    """점검 결과를 ``out`` 에 쓰고, 켜 둔 것 중 하나라도 동작하지 않으면 1."""
+    """점검 결과를 ``out`` 에 쓰고, 켜 둔 것 중 하나라도 동작하지 않으면 1.
+
+    버전·Python·OS 머리줄, 연합뉴스·DART·네이버·선택 설치 점검을 차례로
+    쓴다. 키 값은 찍지 않는다. ``krx-news doctor`` 가 부른다.
+
+    Args:
+        out: 결과를 쓸 스트림.
+        env: 키를 읽을 환경변수. None 이면 ``os.environ``.
+        platform: ``sys.platform`` 형식의 OS 이름. None 이면 지금 OS.
+
+    Returns:
+        프로세스 종료 코드. ``FAIL`` 이 하나라도 있으면 1, 아니면 0(키가
+        없는 것은 선택이라 0).
+    """
     env = os.environ if env is None else env
     platform = platform or sys.platform
     report = _Report(out)

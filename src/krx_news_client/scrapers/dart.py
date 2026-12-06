@@ -65,7 +65,15 @@ class DartAPIError(Exception):
 
 
 def _add_months(day: date, months: int) -> date:
-    """달력 월 더하기. 말일 넘침(1/31 + 1개월)은 그 달 말일로 자른다."""
+    """달력 월 더하기. 말일 넘침(1/31 + 1개월)은 그 달 말일로 자른다.
+
+    Args:
+        day: 기준 날짜.
+        months: 더할 개월 수.
+
+    Returns:
+        ``months`` 개월 뒤의 같은 일(그 달에 없으면 말일).
+    """
     month_index = day.month - 1 + months
     year, month = day.year + month_index // 12, month_index % 12 + 1
     return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
@@ -76,6 +84,17 @@ def quarter_ranges(start: str, end: str) -> list[tuple[str, str]]:
 
     DART 가 ``corp_code`` 없는 검색을 3개월로 제한하므로 여러 해 백필은 이렇게
     나눠 불러야 한다(scalp-it ``cli_dart.py`` 에서 옮김, pandas 의존 제거).
+
+    Args:
+        start: 시작일, ``YYYYMMDD``(포함).
+        end: 종료일, ``YYYYMMDD``(포함).
+
+    Returns:
+        ``(구간 시작, 구간 끝)`` ``YYYYMMDD`` 쌍의 목록. 구간은 이어지고 겹치지
+        않는다. ``start > end`` 면 빈 목록.
+
+    Raises:
+        ValueError: ``start``·``end`` 가 ``YYYYMMDD`` 형식이 아니다.
     """
     cursor = datetime.strptime(start, "%Y%m%d").date()
     finish = datetime.strptime(end, "%Y%m%d").date()
@@ -88,6 +107,17 @@ def quarter_ranges(start: str, end: str) -> list[tuple[str, str]]:
 
 
 def _html_to_text(markup: str) -> str:
+    """공시 원문 마크업에서 태그를 걷어낸 텍스트를 만든다.
+
+    ``style``·``script``·``head`` 는 버리고, 줄마다 연속 공백(NBSP 포함)을 하나로
+    줄인 뒤 빈 줄을 뺀다.
+
+    Args:
+        markup: 공시 원문(XML/HTML) 문자열.
+
+    Returns:
+        줄바꿈으로 이은 본문 텍스트.
+    """
     # 원문은 XML(dart4.xsd)이지만 태그를 걷어낸 텍스트만 필요해 HTML 파서로 읽는다(깨진
     # 마크업에 관대하다). bs4 가 매번 XMLParsedAsHTMLWarning 을 찍지 않게 이 경고만 끈다.
     with warnings.catch_warnings():
@@ -101,7 +131,16 @@ def _html_to_text(markup: str) -> str:
 
 
 def parse_corp_code_xml(content: bytes) -> list[Company]:
-    """``corpCode.xml`` zip(또는 압축을 푼 XML) → 상장사(종목코드가 있는 곳)만."""
+    """``corpCode.xml`` zip(또는 압축을 푼 XML) → 상장사(종목코드가 있는 곳)만.
+
+    30MB 짜리 XML 이라 ``huge_tree`` 로 읽되 엔티티 확장·네트워크 접근은 끈다.
+
+    Args:
+        content: DART 가 준 zip 바이트(``PK`` 로 시작) 또는 XML 바이트.
+
+    Returns:
+        ``stock_code`` 가 있는 회사만 담은 ``Company`` 목록.
+    """
     if content[:2] == b"PK":
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             content = archive.read(archive.namelist()[0])
@@ -124,6 +163,14 @@ def parse_corp_code_xml(content: bytes) -> list[Company]:
 
 
 def _decode(raw: bytes) -> str:
+    """DART 원문 바이트를 UTF-8, 안 되면 cp949 로 읽는다.
+
+    Args:
+        raw: 원문 바이트.
+
+    Returns:
+        디코딩한 문자열. 둘 다 실패하면 UTF-8 로 읽고 깨진 바이트는 대체 문자로.
+    """
     # 원문 meta 는 euc-kr 이라고 적혀 있어도 실제 바이트는 UTF-8 인 경우가 많다.
     for encoding in ("utf-8", "cp949"):
         try:
@@ -134,6 +181,21 @@ def _decode(raw: bytes) -> str:
 
 
 class DartScraper(BaseScraper):
+    """DART OpenAPI(공식, 키 필요) 공시 클라이언트.
+
+    여러 키를 주면 한도 초과(020)마다 다음 키로 넘긴다. 엄격 경로
+    (``search_disclosures*``·``fetch_companies``·``fetch_document``)는 오류를 올리고,
+    ``scrape_disclosures`` 는 기본으로 관용적이다(``strict`` 로 바꿀 수 있다).
+
+    Attributes:
+        source: ``NewsSource.DART``.
+        base_url: DART OpenAPI 기본 URL.
+        min_delay: 요청 사이 최소 지연(초). 기본 0 -- 아래 주석 참고.
+        max_delay: 요청 사이 최대 지연(초). 기본 0.
+        api_keys: 로테이션할 API 키 목록(빈 문자열은 뺀다).
+        api_key: 첫 번째 키(없으면 ``""``). 단일 키 호출부와의 하위호환용.
+    """
+
     source = NewsSource.DART
     base_url = "https://opendart.fss.or.kr/api"
 
@@ -149,10 +211,13 @@ class DartScraper(BaseScraper):
     max_delay: float = 0.0
 
     def __init__(self, api_key: str | Sequence[str]) -> None:
-        """Args:
-        api_key: 단일 키(문자열) 또는 여러 키(로테이션용 시퀀스). 여러 키는
-            일 20,000건 한도를 넘겨야 하는 대량 백필에 필요하다 -- scalp-it이
-            10년치 공시 수집에 키 3개를 로테이션하던 로직을 여기로 옮겼다.
+        """키(들)로 스크레이퍼를 만들고 DART 키 로그 마스킹을 건다.
+
+        Args:
+            api_key: 단일 키(문자열) 또는 여러 키(로테이션용 시퀀스). 여러 키는
+                일 20,000건 한도를 넘겨야 하는 대량 백필에 필요하다 -- scalp-it이
+                10년치 공시 수집에 키 3개를 로테이션하던 로직을 여기로 옮겼다.
+                빈 키는 버린다.
         """
         super().__init__()
         # 키는 URL 쿼리로만 보낼 수 있어 httpx 의 ``HTTP Request:`` INFO 로그에 그대로
@@ -175,6 +240,16 @@ class DartScraper(BaseScraper):
 
         설정된 키가 하나도 없으면 ``ValueError`` -- 키 없이 조용히 빈 결과를
         내는 스크레이퍼를 만들지 않는다.
+
+        Args:
+            names: 순서대로 읽을 환경변수 이름. 비었거나 공백뿐인 값은 건너뛴다.
+            env: 읽을 매핑. None 이면 ``os.environ``.
+
+        Returns:
+            찾은 키들로 만든 스크레이퍼.
+
+        Raises:
+            ValueError: 설정된 키가 하나도 없다.
         """
         source = os.environ if env is None else env
         keys = [str(source.get(name) or "").strip() for name in names]
@@ -187,11 +262,21 @@ class DartScraper(BaseScraper):
         return cls(keys)
 
     def _next_key(self) -> str:
+        """다음 차례의 키를 돌려주고 커서를 한 칸 옮긴다(라운드 로빈).
+
+        Returns:
+            API 키. ``api_keys`` 가 비어 있으면 호출하지 않는다(호출부가 먼저 막는다).
+        """
         key = self.api_keys[self._key_cursor % len(self.api_keys)]
         self._key_cursor += 1
         return key
 
     async def scrape_news(self) -> list[NewsArticle]:
+        """DART 는 뉴스가 없으므로 언제나 빈 목록이다.
+
+        Returns:
+            빈 목록.
+        """
         return []
 
     async def search_disclosures(
@@ -211,6 +296,26 @@ class DartScraper(BaseScraper):
         오류 상태(예: "010 등록되지 않은 키")는 ``DartAPIError``로 즉시
         올린다 -- 백필처럼 결측을 조용히 넘기면 안 되는 호출부를 위한 엄격
         경로다(관용적 처리가 필요하면 ``scrape_disclosures``를 쓸 것).
+
+        Args:
+            bgn_de: 검색 시작일, ``YYYYMMDD``.
+            end_de: 검색 종료일, ``YYYYMMDD``. ``corp_code`` 가 없으면 시작일부터
+                달력 3개월 안이어야 한다(DART 제한).
+            corp_cls: 시장 구분(``Y``=KOSPI, ``K``=KOSDAQ, ``N``=KONEX, ``E``=기타).
+                None 이면 전체 시장.
+            page_no: 페이지 번호(1부터).
+            page_count: 페이지당 건수.
+            corp_code: DART 고유번호(8자리)로 한 회사만. 이때는 3개월 제한이 없다.
+
+        Returns:
+            ``list.json`` 응답 dict. ``list`` 키는 언제나 있다. 데이터 없음(013)은
+            ``list=[]``, ``total_page=0``, ``total_count=0`` 으로 채워 돌려준다.
+
+        Raises:
+            DartQuotaExceededError: 키가 없거나 모든 키가 일한도(020)를 소진했다.
+            DartAPIError: 000·013·020 외의 상태.
+            httpx.HTTPStatusError: HTTP 오류(재시도 후).
+            httpx.RequestError: 연결·타임아웃 오류(재시도 후).
         """
         if not self.api_keys:
             raise DartQuotaExceededError("no DART API key configured")
@@ -258,6 +363,20 @@ class DartScraper(BaseScraper):
         DART 자체가 ``corp_code`` 없는 검색을 달력 3개월로 제한한다 -- 여러
         해에 걸친 백필은 구간을 쪼개야 한다 -- ``search_disclosures_range``를
         쓰면 ``quarter_ranges``로 알아서 나눈다.
+
+        Args:
+            bgn_de: 검색 시작일, ``YYYYMMDD``.
+            end_de: 검색 종료일, ``YYYYMMDD``(시작일부터 달력 3개월 안).
+            corp_cls: 시장 구분(``Y``·``K``·``N``·``E``). None 이면 전체 시장.
+
+        Returns:
+            모든 페이지의 ``list`` 항목(원본 dict)을 이은 목록.
+
+        Raises:
+            DartQuotaExceededError: 키가 없거나 모든 키가 일한도(020)를 소진했다.
+            DartAPIError: 000·013·020 외의 상태.
+            httpx.HTTPStatusError: HTTP 오류(재시도 후).
+            httpx.RequestError: 연결·타임아웃 오류(재시도 후).
         """
         rows: list[dict[str, Any]] = []
         page = 1
@@ -280,12 +399,24 @@ class DartScraper(BaseScraper):
     ) -> list[dict[str, Any]]:
         """3개월 제한을 넘는 기간도 한 번에. ``quarter_ranges`` × ``corp_cls`` 로 돈다.
 
-        Args:
-            corp_cls: 하나(``"Y"``), 여럿(``["Y", "K"]``), 또는 None(전체 시장).
-
         엄격 경로다(``search_disclosures`` 와 같은 예외). 중간에 한도가 다 차면
         ``DartQuotaExceededError`` 로 멈추므로, 이어받으려면 호출부가 구간 단위로
         진행 상황을 기록할 것.
+
+        Args:
+            bgn_de: 시작일, ``YYYYMMDD``.
+            end_de: 종료일, ``YYYYMMDD``. 기간 길이에 제한이 없다.
+            corp_cls: 하나(``"Y"``), 여럿(``["Y", "K"]``), 또는 None(전체 시장).
+
+        Returns:
+            구간 순, 같은 구간 안에서는 ``corp_cls`` 순으로 이은 원본 dict 목록.
+
+        Raises:
+            ValueError: ``bgn_de``·``end_de`` 가 ``YYYYMMDD`` 형식이 아니다.
+            DartQuotaExceededError: 키가 없거나 모든 키가 일한도(020)를 소진했다.
+            DartAPIError: 000·013·020 외의 상태.
+            httpx.HTTPStatusError: HTTP 오류(재시도 후).
+            httpx.RequestError: 연결·타임아웃 오류(재시도 후).
         """
         classes: list[str | None]
         if corp_cls is None or isinstance(corp_cls, str):
@@ -306,6 +437,15 @@ class DartScraper(BaseScraper):
         한 번에 zip 약 3.6MB(XML 30MB, 회사 12만 곳 중 상장 약 4천 곳, 2026-12-06 확인)를
         받는다. 반복 조회는 ``krx_news_client.companies.load_companies`` 가 하루 동안
         메모리에 두고 쓴다. 엄격 경로다: 한도 초과는 다음 키, 그 외 오류는 ``DartAPIError``.
+
+        Returns:
+            종목코드가 있는 회사의 ``Company`` 목록.
+
+        Raises:
+            DartAPIError: 데이터 없음(013) 또는 그 밖의 오류 상태.
+            DartQuotaExceededError: 키가 없거나 모든 키가 일한도(020)를 소진했다.
+            httpx.HTTPStatusError: HTTP 오류(재시도 후).
+            httpx.RequestError: 연결·타임아웃 오류(재시도 후).
         """
         content = await self._fetch_zip(f"{self.base_url}/corpCode.xml", {}, "corpCode")
         if content is None:
@@ -317,6 +457,20 @@ class DartScraper(BaseScraper):
 
         DART 는 성공 시 zip 을, 실패 시 ``<result><status>`` XML 을 준다. 한도 초과(020)는
         다음 키로 넘기고, 키가 다 차면 ``DartQuotaExceededError``, 그 외 상태는 ``DartAPIError``.
+
+        Args:
+            url: 요청 URL.
+            params: ``crtfc_key`` 외의 쿼리 파라미터.
+            what: 오류 메시지에 넣을 API 이름(예: ``"document"``).
+
+        Returns:
+            zip 바이트. 데이터 없음(013)이면 None.
+
+        Raises:
+            DartQuotaExceededError: 키가 없거나 모든 키가 일한도(020)를 소진했다.
+            DartAPIError: 013·020 외의 오류 상태(상태를 못 읽으면 ``?``).
+            httpx.HTTPStatusError: HTTP 오류(재시도 후).
+            httpx.RequestError: 연결·타임아웃 오류(재시도 후).
         """
         if not self.api_keys:
             raise DartQuotaExceededError("no DART API key configured")
@@ -345,6 +499,19 @@ class DartScraper(BaseScraper):
 
         없는 접수번호(013)는 빈 리스트, 한도 초과(020)는 다음 키로 넘기고, 그 외
         상태는 ``DartAPIError``.
+
+        Args:
+            rcept_no: 접수번호(14자리).
+
+        Returns:
+            zip 안 파일마다 하나씩, 원문 마크업과 태그를 걷어낸 텍스트를 담은
+            ``DisclosureDocument`` 목록.
+
+        Raises:
+            DartQuotaExceededError: 키가 없거나 모든 키가 일한도(020)를 소진했다.
+            DartAPIError: 013·020 외의 오류 상태.
+            httpx.HTTPStatusError: HTTP 오류(재시도 후).
+            httpx.RequestError: 연결·타임아웃 오류(재시도 후).
         """
         content = await self._fetch_zip(
             f"{self.base_url}/document.xml", {"rcept_no": rcept_no}, "document"
@@ -353,6 +520,15 @@ class DartScraper(BaseScraper):
 
     @staticmethod
     def _unzip_document(rcept_no: str, content: bytes) -> list[DisclosureDocument]:
+        """``document.xml`` zip 의 파일(디렉터리 제외)을 ``DisclosureDocument`` 로 푼다.
+
+        Args:
+            rcept_no: 문서에 붙일 접수번호.
+            content: zip 바이트.
+
+        Returns:
+            파일마다 하나씩, zip 안 순서대로.
+        """
         documents: list[DisclosureDocument] = []
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             for info in archive.infolist():
@@ -378,29 +554,42 @@ class DartScraper(BaseScraper):
         corp_code: str | None = None,
         strict: bool = False,
     ) -> list[Disclosure]:
-        """Fetch disclosures for a date range, mapped to the ``Disclosure`` model.
+        """기간의 공시를 가져와 ``Disclosure`` 모델로 바꾼다.
+
+        기본(``strict=False``)은 ``search_disclosures``/``search_disclosures_all`` 과
+        달리, 한도 초과가 아닌 오류(``DartAPIError``, HTTP·연결 오류 등 모든 예외)를
+        올리지 않고 로그로 남긴 뒤 그 페이지에서 수집을 멈추고 그때까지 모은 것을
+        돌려준다 -- 이 메서드는 실시간 폴링 루프에 쓰이고, 거기서는 나쁜 페이지
+        하나를 건너뛰는 편이 루프를 죽이는 것보다 낫다. ``DartQuotaExceededError``
+        는 그래도 올린다 -- 폴러와 백필 모두 키 한도가 다 찼다는 걸 알아야 한다.
+        키가 하나도 없으면 경고 로그만 남기고 빈 목록을 돌려준다.
+
+        ``published_at`` 은 접수일(``rcept_dt``) 00:00 KST(tz 있음)다. 날짜를 못
+        읽으면 지금(KST)으로 둔다.
 
         Args:
-            bgn_de: Range start, ``YYYYMMDD``. Defaults to yesterday (the
-                "recent news feed" use case this scraper was originally
-                built for) when omitted.
-            end_de: Range end, ``YYYYMMDD``. Defaults to today when omitted.
-            corp_cls: DART's listing-market filter (``Y``=KOSPI, ``K``=KOSDAQ,
-                ``N``=KONEX, ``E``=기타). ``None`` fetches all markets, matching
-                DART's own default when the param is absent.
+            bgn_de: 구간 시작, ``YYYYMMDD``. 생략하면 어제(KST) -- 이 스크레이퍼가
+                처음 만들어진 "최근 뉴스 피드" 용도.
+            end_de: 구간 끝, ``YYYYMMDD``. 생략하면 오늘(KST).
+            corp_cls: DART 상장시장 필터(``Y``=KOSPI, ``K``=KOSDAQ,
+                ``N``=KONEX, ``E``=기타). ``None`` 이면 전체 시장 -- 파라미터를
+                빼고 부를 때 DART 자체의 기본값과 같다.
             corp_code: DART 고유번호(8자리)로 한 회사만. 이때는 DART 의 3개월 기간
                 제한이 없다. ``Company.corp_code`` 에서 얻는다.
             strict: True 면 첫 오류(``DartAPIError``·HTTP 오류·키 없음)를 그대로
                 올린다. 한 번 부르고 끝나는 조회(CLI ``dart``·MCP·``get_disclosures``)용이다
                 -- 오류를 "공시 없음"으로 돌려주면 안 된다.
 
-        By default (``strict=False``), unlike ``search_disclosures``/``search_disclosures_all``,
-        a non-quota API error (``DartAPIError``) is logged and ends the fetch early
-        (returning whatever was collected so far) rather than raised -- this
-        method feeds a live polling loop where skipping one bad page is
-        preferable to crashing it. ``DartQuotaExceededError`` still
-        propagates, since a poller and a backfill both need to know the key
-        is out of quota.
+        Returns:
+            ``Disclosure`` 목록(DART 응답 순서). ``strict=False`` 에서 중간에 실패했으면
+            그때까지 모은 일부.
+
+        Raises:
+            DartQuotaExceededError: 모든 키가 일한도(020)를 소진했다(``strict`` 와
+                무관). ``strict=True`` 인데 키가 없을 때도 이것이다.
+            DartAPIError: ``strict=True`` 이고 000·013·020 외의 상태가 왔다.
+            httpx.HTTPStatusError: ``strict=True`` 이고 HTTP 오류(재시도 후).
+            httpx.RequestError: ``strict=True`` 이고 연결·타임아웃 오류(재시도 후).
         """
         if not self.api_keys and not strict:
             logger.warning("DART API key not configured – skipping disclosure scrape")

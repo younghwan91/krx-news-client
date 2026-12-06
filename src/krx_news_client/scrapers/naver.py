@@ -21,7 +21,6 @@
 from __future__ import annotations
 
 import html
-import logging
 import os
 import re
 from collections.abc import Mapping, Sequence
@@ -34,8 +33,6 @@ import httpx
 from krx_news_client.models.schemas import KST, NewsArticle, NewsCategory, NewsSource
 from krx_news_client.scrapers.base import LIBRARY_USER_AGENT, BaseScraper
 from krx_news_client.scrapers.yonhap import extract_tickers
-
-logger = logging.getLogger(__name__)
 
 NEWS_SEARCH_URL = "https://openapi.naver.com/v1/search/news.json"
 CLIENT_ID_ENV = "NAVER_CLIENT_ID"
@@ -56,9 +53,21 @@ _TAG_RE = re.compile(r"<[^>]+>")
 
 
 class NaverAPIError(RuntimeError):
-    """네이버 검색 API 가 오류를 돌려줬다(``errorCode`` 예: ``SE01``·``024``)."""
+    """네이버 검색 API 가 오류를 돌려줬다(``errorCode`` 예: ``SE01``·``024``).
+
+    Attributes:
+        status_code: HTTP 상태 코드. 401/403 이면 메시지에 키 발급 안내(``KEY_HELP``)가 붙는다.
+        code: 네이버 ``errorCode``(예: ``SE01``·``024``). 없으면 빈 문자열.
+    """
 
     def __init__(self, status_code: int, code: str, message: str) -> None:
+        """오류 정보를 담고 사람이 읽을 메시지를 만든다.
+
+        Args:
+            status_code: HTTP 상태 코드.
+            code: 네이버 ``errorCode``. 모르면 빈 문자열.
+            message: 네이버 ``errorMessage`` 또는 HTTP reason phrase.
+        """
         self.status_code = status_code
         self.code = code
         hint = f" -- {KEY_HELP}" if status_code in (401, 403) else ""
@@ -70,11 +79,29 @@ class NaverKeyMissingError(ValueError):
 
 
 def clean_text(text: str | None) -> str:
-    """검색어 강조 ``<b>`` 태그와 HTML 엔티티(``&quot;``)를 걷어낸다."""
+    """검색어 강조 ``<b>`` 태그와 HTML 엔티티(``&quot;``)를 걷어낸다.
+
+    Args:
+        text: 네이버가 준 제목·요약. None 이면 빈 문자열로 본다.
+
+    Returns:
+        태그를 지우고 엔티티를 푼 뒤 앞뒤 공백을 자른 문자열.
+    """
     return html.unescape(_TAG_RE.sub("", text or "")).strip()
 
 
 def parse_pub_date(text: str | None) -> datetime | None:
+    """RFC 822 ``pubDate``(``Thu, 26 Nov 2026 19:49:00 +0900``)를 KST tz datetime 으로.
+
+    tz 가 없는 값은 KST 로 보고, 있는 값은 KST 로 바꾼다 -- naive 로 두면 소비자의
+    ``timestamptz`` 컬럼에서 9시간 밀린다.
+
+    Args:
+        text: ``pubDate`` 문자열. None·빈 문자열이면 None.
+
+    Returns:
+        KST tz 가 붙은 datetime. 비었거나 해석할 수 없으면 None.
+    """
     if not text:
         return None
     try:
@@ -92,6 +119,13 @@ class NaverNewsScraper(BaseScraper):
     ``url`` 은 네이버 뉴스 링크(네이버에 없는 기사면 원문 링크), ``original_url`` 은
     언론사 원문, ``summary`` 는 네이버가 준 요약 패시지, ``content`` 는 비어 있다.
     ``author`` 는 비어 있다 -- API 가 언론사 이름을 주지 않는다(원문 도메인으로 판단).
+
+    Attributes:
+        source: 항상 ``NewsSource.NAVER``.
+        base_url: 네이버 오픈 API 주소.
+        min_delay: 요청 사이 최소 지연(초). 공식 키 API 라 0.1 고정.
+        max_delay: 요청 사이 최대 지연(초). 0.1 고정.
+        default_headers: 정직한 라이브러리 User-Agent(``LIBRARY_USER_AGENT``).
     """
 
     source = NewsSource.NAVER
@@ -102,6 +136,15 @@ class NaverNewsScraper(BaseScraper):
     default_headers = {"User-Agent": LIBRARY_USER_AGENT}
 
     def __init__(self, client_id: str, client_secret: str) -> None:
+        """키로 스크레이퍼를 만든다. 요청은 아직 보내지 않는다.
+
+        Args:
+            client_id: 네이버 개발자 센터의 Client ID.
+            client_secret: 같은 애플리케이션의 Client Secret.
+
+        Raises:
+            NaverKeyMissingError: 둘 중 하나라도 비었다. 메시지에 발급 방법이 있다.
+        """
         super().__init__()
         if not client_id or not client_secret:
             raise NaverKeyMissingError(f"Naver client id/secret missing. {KEY_HELP}")
@@ -109,11 +152,27 @@ class NaverNewsScraper(BaseScraper):
         self._client_secret = client_secret
 
     def __repr__(self) -> str:  # 키를 repr 에 싣지 않는다
+        """키를 가린 표현(``NaverNewsScraper(client_id='***')``).
+
+        Returns:
+            Client ID·Secret 이 들어 있지 않은 문자열.
+        """
         return f"{type(self).__name__}(client_id='***')"
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> NaverNewsScraper:
-        """``NAVER_CLIENT_ID``·``NAVER_CLIENT_SECRET`` 에서 키를 읽는다. 없으면 발급 안내로 실패."""
+        """``NAVER_CLIENT_ID``·``NAVER_CLIENT_SECRET`` 에서 키를 읽는다. 없으면 발급 안내로 실패.
+
+        Args:
+            env: 키를 읽을 매핑. None 이면 ``os.environ``. 값의 앞뒤 공백은 자른다.
+
+        Returns:
+            두 키를 넣은 스크레이퍼.
+
+        Raises:
+            NaverKeyMissingError: 둘 중 하나라도 없거나 비었다. 메시지에 빠진 변수 이름과
+                발급 방법이 있다.
+        """
         source = os.environ if env is None else env
         client_id = str(source.get(CLIENT_ID_ENV) or "").strip()
         client_secret = str(source.get(CLIENT_SECRET_ENV) or "").strip()
@@ -131,10 +190,21 @@ class NaverNewsScraper(BaseScraper):
     ) -> dict[str, Any]:
         """검색 한 페이지, 원본 JSON 그대로(``total``·``start``·``display``·``items``).
 
+        Args:
+            query: 검색어. 비어 있으면 안 된다.
+            display: 한 페이지 건수, 1~100.
+            start: 시작 위치(1부터), 1~1000.
+            sort: ``"date"``(최신순) 또는 ``"sim"``(정확도순).
+
+        Returns:
+            네이버 응답 JSON. ``items`` 가 리스트임은 확인했다.
+
         Raises:
             ValueError: 빈 검색어, ``display`` 1~100 밖, ``start`` 1~1000 밖, 모르는
                 ``sort`` -- 요청 전에 막는다(네이버는 400 SE02/SE03/SE04).
             NaverAPIError: 네이버가 오류를 줬다. 401/403 이면 키 발급 안내가 붙는다.
+                응답에 ``items`` 리스트가 없을 때도 이 예외다.
+            httpx.RequestError: 재시도 뒤에도 네트워크 오류가 났다(``BaseScraper.fetch``).
         """
         if not query or not query.strip():
             raise ValueError("query must not be empty")
@@ -182,6 +252,16 @@ class NaverNewsScraper(BaseScraper):
             tickers: 결과에 붙일 종목코드(예: ``["005930"]``). 비우면 제목·요약의
                 ``회사명[005930]`` 표기에서만 뽑는다 -- 검색어 결과가 그 종목 기사라는
                 보장이 없어서 자동으로 붙이지 않는다.
+            category: 결과 기사에 붙일 카테고리(기본 ``NewsCategory.STOCK``).
+
+        Returns:
+            id 중복을 뺀 기사 최대 ``limit`` 건. ``sort="date"`` 면 ``published_at``
+            내림차순.
+
+        Raises:
+            ValueError: ``limit`` 이 1~1099 밖이거나 ``search_news_page`` 의 인자 검사에
+                걸렸다(빈 검색어, 모르는 ``sort``).
+            NaverAPIError: 네이버가 오류를 줬다(``search_news_page``).
         """
         if not 1 <= limit <= MAX_START + MAX_DISPLAY - 1:
             raise ValueError(f"limit must be 1..{MAX_START + MAX_DISPLAY - 1} (got {limit})")
@@ -216,7 +296,19 @@ class NaverNewsScraper(BaseScraper):
     async def scrape_news(
         self, queries: Sequence[str] = DEFAULT_MARKET_QUERIES, *, limit: int = 100
     ) -> list[NewsArticle]:
-        """시장 전체 검색어(기본 ``"증시"``)의 최신 기사, 최신순·id 중복 제거."""
+        """시장 전체 검색어(기본 ``"증시"``)의 최신 기사, 최신순·id 중복 제거.
+
+        Args:
+            queries: 차례로 찾을 검색어들(기본 ``DEFAULT_MARKET_QUERIES``).
+            limit: 검색어 하나당 최대 건수, 1~1099.
+
+        Returns:
+            ``NewsCategory.MARKET`` 기사들, ``published_at`` 내림차순.
+
+        Raises:
+            ValueError: ``limit`` 이나 검색어가 ``search_news`` 의 검사에 걸렸다.
+            NaverAPIError: 네이버가 오류를 줬다. 검색어 하나가 실패하면 전체가 실패한다.
+        """
         by_id: dict[str, NewsArticle] = {}
         for query in queries:
             for article in await self.search_news(
@@ -228,6 +320,17 @@ class NaverNewsScraper(BaseScraper):
     def _parse_item(
         self, item: dict[str, Any], category: NewsCategory, tickers: Sequence[str] | None
     ) -> NewsArticle | None:
+        """검색 결과 ``items`` 한 줄을 ``NewsArticle`` 로.
+
+        Args:
+            item: 네이버 ``items`` 의 원소(``title``·``link``·``originallink``·
+                ``description``·``pubDate``).
+            category: 기사에 붙일 카테고리.
+            tickers: 호출자가 준 종목코드. 제목·요약에서 뽑은 코드 앞에 순서대로 둔다.
+
+        Returns:
+            기사. 제목·링크·발행 시각 중 하나라도 없으면 None(건너뛴다).
+        """
         title = clean_text(item.get("title"))
         url = str(item.get("link") or item.get("originallink") or "").strip()
         published_at = parse_pub_date(item.get("pubDate"))
@@ -248,6 +351,14 @@ class NaverNewsScraper(BaseScraper):
 
     @staticmethod
     def _api_error(response: httpx.Response) -> NaverAPIError:
+        """오류 응답 본문(``errorCode``·``errorMessage``)으로 ``NaverAPIError`` 를 만든다.
+
+        Args:
+            response: 2xx 가 아닌 HTTP 응답. 본문이 JSON 객체가 아니어도 된다.
+
+        Returns:
+            올릴 예외(던지지 않고 돌려준다). 메시지가 없으면 HTTP reason phrase 를 쓴다.
+        """
         try:
             body = response.json()
         except ValueError:
@@ -262,6 +373,14 @@ class NaverNewsScraper(BaseScraper):
 
 
 def _since_to_datetime(since: date | datetime | None) -> datetime | None:
+    """``since`` 인자를 KST tz datetime 으로 맞춘다.
+
+    Args:
+        since: ``date`` 면 그날 00:00 KST, naive ``datetime`` 이면 KST 로 본다.
+
+    Returns:
+        tz 가 붙은 datetime(이미 tz 가 있으면 그대로). None 이면 None.
+    """
     if since is None:
         return None
     if not isinstance(since, datetime):

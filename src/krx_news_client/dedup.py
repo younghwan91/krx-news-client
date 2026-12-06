@@ -18,7 +18,14 @@ T = TypeVar("T")
 
 
 def default_key(item: NewsArticle | Disclosure) -> Hashable:
-    """기사는 ``id``(source:url 해시), 공시는 접수번호가 있으면 접수번호."""
+    """기사는 ``id``(source:url 해시), 공시는 접수번호가 있으면 접수번호.
+
+    Args:
+        item: 기사 또는 공시.
+
+    Returns:
+        중복 판단 키. 접수번호가 있는 공시는 ``"<source>:<rcept_no>"``, 그 밖에는 ``id``.
+    """
     if isinstance(item, Disclosure) and item.rcept_no:
         return f"{item.source.value}:{item.rcept_no}"
     return item.id
@@ -34,6 +41,8 @@ class Deduplicator(Generic[T]):
             for article in dedup.filter_new(await toss.scrape_news()):
                 handle(article)
             await asyncio.sleep(180)
+
+    다시 본 항목은 가장 최근으로 옮기므로(LRU), 계속 오는 항목은 밀려나지 않는다.
     """
 
     def __init__(
@@ -41,6 +50,15 @@ class Deduplicator(Generic[T]):
         key: Callable[[T], Hashable] = default_key,  # type: ignore[assignment]
         max_size: int = 50_000,
     ) -> None:
+        """빈 기록으로 시작한다.
+
+        Args:
+            key: 항목 → 중복 판단 키. 기본 ``default_key``(기사 ``id``·공시 접수번호).
+            max_size: 기억할 최대 키 수(1 이상). 넘으면 가장 오래 안 본 키부터 버린다.
+
+        Raises:
+            ValueError: ``max_size`` 가 1 미만.
+        """
         if max_size < 1:
             raise ValueError(f"max_size 는 1 이상이어야 합니다: {max_size}")
         self._key = key
@@ -48,13 +66,35 @@ class Deduplicator(Generic[T]):
         self._seen: OrderedDict[Hashable, None] = OrderedDict()
 
     def __len__(self) -> int:
+        """기억하고 있는 키 수.
+
+        Returns:
+            ``max_size`` 이하의 정수.
+        """
         return len(self._seen)
 
     def __contains__(self, item: T) -> bool:
+        """본 적 있는 항목인가. 기록을 바꾸지 않는다.
+
+        Args:
+            item: 확인할 항목.
+
+        Returns:
+            ``key(item)`` 이 기록에 있으면 True.
+        """
         return self._key(item) in self._seen
 
     def filter_new(self, items: Iterable[T]) -> list[T]:
-        """``items`` 중 처음 보는 것만 순서대로 돌려주고 본 것으로 기록한다."""
+        """``items`` 중 처음 보는 것만 순서대로 돌려주고 본 것으로 기록한다.
+
+        같은 호출 안에서 키가 겹치면 첫 항목만 남는다. 다시 본 키는 최근으로 옮긴다.
+
+        Args:
+            items: 이번 폴링에서 받은 항목들.
+
+        Returns:
+            처음 보는 항목들(입력 순서).
+        """
         fresh: list[T] = []
         for item in items:
             k = self._key(item)
@@ -68,5 +108,9 @@ class Deduplicator(Generic[T]):
         return fresh
 
     def mark_seen(self, items: Iterable[T]) -> None:
-        """재시작 직후 이미 처리한 항목을 채워 넣을 때 쓴다."""
+        """재시작 직후 이미 처리한 항목을 채워 넣을 때 쓴다.
+
+        Args:
+            items: 본 것으로 기록할 항목들(예: DB 에 이미 적재한 것).
+        """
         self.filter_new(items)

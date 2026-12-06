@@ -40,6 +40,9 @@
 
 ### Changed
 
+- **모든 함수·클래스에 타입 힌트와 Google 스타일 docstring.** `Args`·`Returns`·`Raises` 를 갖춰 IDE 와
+  `help()` 에서 바로 읽힌다. `async with DartScraper(...) as dart` 의 `dart` 가 이제 `Any` 가 아니라 그
+  스크레이퍼 타입으로 잡힌다(`__aenter__ -> Self`). 동작은 바뀌지 않는다. 쓰지 않던 `naver` 모듈 로거를 지웠다.
 - **README 첫 그림을 지금 받을 수 있는 데이터로 다시 그렸다.** 예전 그림은 차단된 토스 뉴스 499건이 주인공이었다.
   새 그림은 회사명으로 부른 다섯 회사의 90일치 DART 공시와, 그중 한 건을 `read_disclosure`로 읽은 원문
   항목이다. 연합뉴스(재배포·AI 이용 금지)와 네이버(제3자 제공 금지)는 공개 그림에 쓸 수 없어 넣지 않았다.

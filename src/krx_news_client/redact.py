@@ -38,12 +38,27 @@ MASKED_LOGGERS: tuple[str, ...] = (
 
 
 def mask_secrets(text: str) -> str:
-    """``crtfc_key=<값>`` 을 ``crtfc_key=***`` 로 바꾼 문자열을 돌려준다."""
+    """``crtfc_key=<값>`` 을 ``crtfc_key=***`` 로 바꾼 문자열을 돌려준다.
+
+    Args:
+        text: 가릴 문자열(URL·로그 메시지·예외 메시지 등).
+
+    Returns:
+        키 값만 ``***`` 로 바꾼 문자열. 키가 없으면 그대로.
+    """
     return _KEY_PATTERN.sub(_MASK, text)
 
 
 def _mask_arg(value: object) -> object:
-    """문자열이거나(예: ``httpx.URL``) 문자열화했을 때 키가 보이는 인자만 가린다."""
+    """문자열이거나(예: ``httpx.URL``) 문자열화했을 때 키가 보이는 인자만 가린다.
+
+    Args:
+        value: 로그 레코드나 예외의 인자 하나.
+
+    Returns:
+        문자열이면 가린 문자열. 문자열이 아니면 ``str()`` 에 키가 보일 때만 가린 문자열,
+        아니면(또는 ``str()`` 이 실패하면) 원래 객체 그대로.
+    """
     if isinstance(value, str):
         return mask_secrets(value)
     try:
@@ -58,6 +73,12 @@ def scrub_exception(exc: BaseException) -> BaseException:
 
     ``httpx.HTTPStatusError`` 는 ``str(e)`` 가 요청 URL 을 품는다. 타입·``request``·
     ``response`` 속성은 그대로 두고 메시지만 바꾸므로 호출부의 ``except`` 는 그대로다.
+
+    Args:
+        exc: 가릴 예외. 제자리에서 바꾼다(``args`` 를 새 튜플로).
+
+    Returns:
+        같은 예외 객체(``exc``). 순환 사슬은 한 번씩만 돈다.
     """
     seen: set[int] = set()
     current: BaseException | None = exc
@@ -73,6 +94,14 @@ class SecretMaskingFilter(logging.Filter):
     """``LogRecord`` 의 메시지·인자·예외에서 키를 가린다. 레코드를 버리지는 않는다."""
 
     def filter(self, record: logging.LogRecord) -> bool:
+        """레코드의 ``msg``·``args``·``exc_info``·``exc_text`` 를 제자리에서 가린다.
+
+        Args:
+            record: 로거가 만든 레코드.
+
+        Returns:
+            항상 True(레코드를 통과시킨다).
+        """
         if isinstance(record.msg, str):
             record.msg = mask_secrets(record.msg)
         args = record.args
@@ -95,6 +124,12 @@ def _with_children(names: Iterable[str]) -> list[str]:
     부모에 거는 것으로는 막히지 않는다. 이름을 박아 두면 버전이 바뀔 때 다시 새므로,
     등록 시점에 있는 하위 로거를 찾아 건다(httpx 를 import 하면 httpcore 모듈이 함께 올라와
     ``DartScraper`` 생성 시점에는 하위 로거가 이미 있다).
+
+    Args:
+        names: 부모 로거 이름들.
+
+    Returns:
+        각 이름 뒤에 그 하위 로거 이름을 붙인 목록(중복 제거하지 않음).
     """
     existing = list(logging.root.manager.loggerDict)
     out: list[str] = []
@@ -105,7 +140,13 @@ def _with_children(names: Iterable[str]) -> list[str]:
 
 
 def install_log_masking(logger_names: Iterable[str] = MASKED_LOGGERS) -> None:
-    """로거와 그 하위 로거마다 ``SecretMaskingFilter`` 를 한 번만 건다(중복되지 않는다)."""
+    """로거와 그 하위 로거마다 ``SecretMaskingFilter`` 를 한 번만 건다(중복되지 않는다).
+
+    사용자 로그 레벨·핸들러는 건드리지 않는다. ``DartScraper`` 를 만들 때 불린다.
+
+    Args:
+        logger_names: 필터를 걸 로거 이름들(기본 ``MASKED_LOGGERS``).
+    """
     for name in _with_children(logger_names):
         target = logging.getLogger(name)
         if not any(isinstance(f, SecretMaskingFilter) for f in target.filters):

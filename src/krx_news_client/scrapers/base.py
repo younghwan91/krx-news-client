@@ -7,6 +7,7 @@ import random
 import time
 from abc import ABC, abstractmethod
 from datetime import datetime
+from typing import Any, Self
 
 import httpx
 
@@ -49,16 +50,50 @@ LIBRARY_USER_AGENT = (
 
 
 def make_article_id(source: str, url: str) -> str:
+    """소스 이름과 URL 로 기사·공시의 안정적인 ID 를 만든다.
+
+    같은 URL 은 언제나 같은 ID 가 되므로 소비자의 중복 제거 키로 쓸 수 있다.
+
+    Args:
+        source: 소스 이름(``NewsSource.value``).
+        url: 기사·공시 URL.
+
+    Returns:
+        ``"{source}:{URL 의 md5 앞 12자리}"`` 형식의 ID.
+    """
     url_hash = hashlib.md5(url.encode()).hexdigest()[:12]
     return f"{source}:{url_hash}"
 
 
 def _is_retryable_status(status_code: int) -> bool:
-    """429·5xx 만 재시도한다. 400/404 같은 4xx 는 다시 보내도 같은 답이다."""
+    """재시도할 HTTP 상태인지 판단한다.
+
+    429·5xx 만 재시도한다. 400/404 같은 4xx 는 다시 보내도 같은 답이다.
+
+    Args:
+        status_code: HTTP 응답 상태 코드.
+
+    Returns:
+        429 이거나 500 이상이면 True.
+    """
     return status_code == 429 or status_code >= 500
 
 
 class BaseScraper(ABC):
+    """모든 스크레이퍼의 공통 HTTP 처리(클라이언트·지연·재시도)와 모델 생성.
+
+    ``async with`` 로 쓰면 빠져나올 때 HTTP 클라이언트를 닫는다.
+
+    Attributes:
+        source: 이 스크레이퍼가 만드는 기사·공시의 ``NewsSource``.
+        base_url: 소스 API 의 기본 URL.
+        min_delay: 요청 사이 무작위 지연의 하한(초).
+        max_delay: 요청 사이 무작위 지연의 상한(초).
+        timeout: httpx 요청 타임아웃(초).
+        max_retries: 429·5xx·연결 오류에서 시도할 최대 횟수(첫 시도 포함).
+        default_headers: 소스별 기본 헤더(User-Agent 외). 하위 클래스가 덮어쓴다.
+    """
+
     source: NewsSource
     base_url: str
     min_delay: float = 0.5
@@ -69,14 +104,25 @@ class BaseScraper(ABC):
     default_headers: dict[str, str] = {}
 
     def __init__(self) -> None:
+        """HTTP 클라이언트 없이 시작한다(첫 요청 때 ``get_client`` 가 만든다)."""
         self._client: httpx.AsyncClient | None = None
         self._client_loop: asyncio.AbstractEventLoop | None = None
         self._last_request_time: float = 0
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> Self:
+        """``async with`` 진입. 스크레이퍼 자신을 돌려준다.
+
+        Returns:
+            이 스크레이퍼.
+        """
         return self
 
-    async def __aexit__(self, *exc_info) -> None:
+    async def __aexit__(self, *exc_info: object) -> None:
+        """``async with`` 종료. 예외 여부와 무관하게 ``close`` 를 부른다.
+
+        Args:
+            *exc_info: 예외 타입·값·트레이스백(쓰지 않는다. 예외는 삼키지 않는다).
+        """
         await self.close()
 
     async def get_client(self) -> httpx.AsyncClient:
@@ -88,6 +134,12 @@ class BaseScraper(ABC):
         난다 -- 그리고 ``scrape_news`` 가 피드별 예외를 삼키므로 **조용히 결측**이
         된다(2026-09-14 scalp-it 이 코스닥 공시를 이렇게 놓쳤다). 루프가 바뀌었으면
         옛 클라이언트는 버리고(죽은 루프에서 aclose 할 수 없다) 새로 만든다.
+
+        새 클라이언트는 ``timeout``·리다이렉트 추적·무작위 User-Agent 와
+        ``default_headers`` 로 만든다.
+
+        Returns:
+            현재 실행 중인 루프에서 쓸 수 있는 ``httpx.AsyncClient``.
         """
         loop = asyncio.get_running_loop()
         if self._client is not None and self._client_loop is not loop:
@@ -102,6 +154,11 @@ class BaseScraper(ABC):
         return self._client
 
     async def close(self) -> None:
+        """HTTP 클라이언트를 닫고 잊는다.
+
+        클라이언트가 만들어진 루프와 지금 루프가 같을 때만 ``aclose`` 한다 --
+        죽은 루프의 클라이언트는 닫을 수 없으므로 참조만 버린다.
+        """
         if self._client and not self._client.is_closed:
             if self._client_loop is asyncio.get_running_loop():
                 await self._client.aclose()
@@ -109,19 +166,72 @@ class BaseScraper(ABC):
         self._client_loop = None
 
     async def _throttle(self) -> None:
+        """직전 요청 뒤 ``min_delay``~``max_delay`` 초 무작위 간격이 지나도록 기다린다."""
         elapsed = time.monotonic() - self._last_request_time
         delay = random.uniform(self.min_delay, self.max_delay)
         if elapsed < delay:
             await asyncio.sleep(delay - elapsed)
         self._last_request_time = time.monotonic()
 
-    async def fetch(self, url: str, **kwargs) -> httpx.Response:
+    async def fetch(self, url: str, **kwargs: Any) -> httpx.Response:
+        """GET 요청을 지연·재시도를 거쳐 보낸다.
+
+        Args:
+            url: 요청 URL.
+            **kwargs: ``httpx.AsyncClient.request`` 로 그대로 넘길 인자
+                (``params``·``headers`` 등).
+
+        Returns:
+            2xx 응답.
+
+        Raises:
+            httpx.HTTPStatusError: 재시도하지 않는 4xx 이거나 재시도를 다 쓴
+                429·5xx. 메시지의 DART 키는 가려져 있다.
+            httpx.RequestError: 재시도를 다 쓴 연결·타임아웃 오류.
+            RuntimeError: ``max_retries`` 가 1 미만이라 한 번도 보내지 않았다.
+        """
         return await self._request("GET", url, **kwargs)
 
-    async def fetch_post(self, url: str, **kwargs) -> httpx.Response:
+    async def fetch_post(self, url: str, **kwargs: Any) -> httpx.Response:
+        """POST 요청을 지연·재시도를 거쳐 보낸다.
+
+        Args:
+            url: 요청 URL.
+            **kwargs: ``httpx.AsyncClient.request`` 로 그대로 넘길 인자
+                (``json``·``data`` 등).
+
+        Returns:
+            2xx 응답.
+
+        Raises:
+            httpx.HTTPStatusError: 재시도하지 않는 4xx 이거나 재시도를 다 쓴
+                429·5xx. 메시지의 DART 키는 가려져 있다.
+            httpx.RequestError: 재시도를 다 쓴 연결·타임아웃 오류.
+            RuntimeError: ``max_retries`` 가 1 미만이라 한 번도 보내지 않았다.
+        """
         return await self._request("POST", url, **kwargs)
 
-    async def _request(self, method: str, url: str, **kwargs) -> httpx.Response:
+    async def _request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        """요청 하나를 보내고 429·5xx·연결 오류면 지수 대기 후 재시도한다.
+
+        첫 시도 전에 ``_throttle`` 로 한 번 기다린다. 429 는 ``min(60, 2**n * 5)``
+        초, 5xx·연결 오류는 ``2**n`` 초 뒤 다시 보낸다(``n`` 은 시도 번호).
+        올리는 예외는 먼저 ``scrub_exception`` 으로 DART 키를 가린다.
+
+        Args:
+            method: HTTP 메서드(``"GET"``·``"POST"``).
+            url: 요청 URL.
+            **kwargs: ``httpx.AsyncClient.request`` 로 그대로 넘길 인자.
+
+        Returns:
+            2xx 응답.
+
+        Raises:
+            httpx.HTTPStatusError: 재시도하지 않는 4xx 이거나 재시도를 다 쓴
+                429·5xx.
+            httpx.RequestError: 재시도를 다 쓴 연결·타임아웃 오류.
+            RuntimeError: ``max_retries`` 가 1 미만이라 한 번도 보내지 않았다.
+        """
         client = await self.get_client()
         await self._throttle()
 
@@ -157,9 +267,19 @@ class BaseScraper(ABC):
 
     @abstractmethod
     async def scrape_news(self) -> list[NewsArticle]:
+        """소스의 최신 뉴스를 ``NewsArticle`` 로 가져온다. 하위 클래스가 구현한다.
+
+        Returns:
+            정규화된 기사 목록.
+        """
         ...
 
     async def scrape_disclosures(self) -> list[Disclosure]:
+        """소스의 공시를 가져온다. 공시가 없는 소스의 기본 구현은 빈 목록이다.
+
+        Returns:
+            빈 목록. 공시를 주는 소스(``DartScraper``)가 덮어쓴다.
+        """
         return []
 
     def _make_article(
@@ -172,8 +292,24 @@ class BaseScraper(ABC):
         tickers: list[str] | None = None,
         author: str = "",
         published_at: datetime | None = None,
-        **extra,
+        **extra: Any,
     ) -> NewsArticle:
+        """이 소스의 ``NewsArticle`` 을 만든다. ID 는 ``make_article_id`` 로 정한다.
+
+        Args:
+            title: 기사 제목.
+            url: 기사 URL(ID 의 근거).
+            category: 기사 분류.
+            content: 본문.
+            summary: 요약.
+            tickers: 관련 종목코드. None 이면 빈 목록.
+            author: 언론사·작성자.
+            published_at: 발행 시각(tz 있는 값). None 이면 지금(KST).
+            **extra: ``NewsArticle`` 의 나머지 필드(``news_id`` 등).
+
+        Returns:
+            만든 기사.
+        """
         return NewsArticle(
             id=make_article_id(self.source.value, url),
             source=self.source,
@@ -196,8 +332,22 @@ class BaseScraper(ABC):
         ticker: str,
         disclosure_type: str = "",
         published_at: datetime | None = None,
-        **extra,
+        **extra: Any,
     ) -> Disclosure:
+        """이 소스의 ``Disclosure`` 를 만든다. ID 는 ``make_article_id`` 로 정한다.
+
+        Args:
+            title: 공시 제목.
+            url: 공시 URL(ID 의 근거).
+            company: 회사명.
+            ticker: 종목코드.
+            disclosure_type: 공시 종류.
+            published_at: 접수 시각(tz 있는 값). None 이면 지금(KST).
+            **extra: ``Disclosure`` 의 나머지 필드(``rcept_no`` 등).
+
+        Returns:
+            만든 공시.
+        """
         return Disclosure(
             id=make_article_id(self.source.value, url),
             source=self.source,
