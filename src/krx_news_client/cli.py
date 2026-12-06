@@ -25,6 +25,8 @@ import sys
 from collections.abc import Sequence
 from typing import TextIO
 
+import httpx
+
 from krx_news_client.dedup import Deduplicator
 from krx_news_client.doctor import DART_SIGNUP, key_setup_hint, run_doctor
 from krx_news_client.models.schemas import KST, Disclosure, NewsArticle
@@ -156,7 +158,8 @@ async def _codes(values: Sequence[str]) -> list[str]:
 async def _cmd_news(args: argparse.Namespace, out: TextIO) -> int:
     codes = set(await _codes(args.ticker))
     async with YonhapScraper() as yna:
-        articles = await yna.scrape_news(args.feed or ["market"])
+        # 한 번 부르고 끝나는 명령이다 -- 피드 장애를 "기사 없음"(종료 0)으로 보이지 않는다.
+        articles = await yna.scrape_news(args.feed or ["market"], strict=True)
     if codes:
         articles = [a for a in articles if codes & set(a.tickers)]
     articles = articles[: args.limit]
@@ -236,7 +239,10 @@ async def watch_once(
             found.append(a)
     if dart is not None:
         # 오늘 것만 -- 폴링마다 어제까지 훑으면 키 하루 한도(2만 건)를 금방 넘긴다.
-        disclosures = await recent_disclosures(dart, tickers=sorted(codes), days=0, limit=None)
+        # 폴링이라 관용: 한 바퀴의 DART 오류는 로그로 넘기고 다음 바퀴에 다시 받는다.
+        disclosures = await recent_disclosures(
+            dart, tickers=sorted(codes), days=0, limit=None, strict=False
+        )
         found.extend(seen.filter_new(disclosures))
     found.sort(key=lambda x: (x.published_at, getattr(x, "rcept_no", "")))
     return found
@@ -400,13 +406,17 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
         return asyncio.run(_COMMANDS[args.command](args, out))
     except KeyboardInterrupt:
         return 130
+    except (
+        DartAPIError, DartQuotaExceededError, NaverAPIError, YonhapFeedError, httpx.HTTPError
+    ) as e:
+        # 외부 서비스 쪽 실패(종료 1). YonhapFeedError 는 ValueError 하위라 아래보다 먼저 잡는다.
+        # 예: 방금 접수된 공시는 원문이 아직 없어 DART 가 "014 파일이 존재하지 않습니다".
+        # httpx 오류 메시지는 BaseScraper 가 이미 키를 가려 두었다.
+        print(f"krx-news: {e}", file=sys.stderr)
+        return 1
     except ValueError as e:  # 잘못된 인자·키 없음 -- 트레이스백 대신 한 줄로
         print(f"krx-news: {e}", file=sys.stderr)
         return 2
-    except (DartAPIError, DartQuotaExceededError, NaverAPIError, YonhapFeedError) as e:
-        # 예: 방금 접수된 공시는 원문이 아직 없어 DART 가 "014 파일이 존재하지 않습니다".
-        print(f"krx-news: {e}", file=sys.stderr)
-        return 1
 
 
 if __name__ == "__main__":

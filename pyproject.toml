@@ -29,6 +29,9 @@ dependencies = [
     "beautifulsoup4>=4.12.0",
     "lxml>=5.0.0",
     "pydantic>=2.0.0",
+    # Windows 에는 IANA 시간대 DB 가 없어 ZoneInfo("Asia/Seoul")(models/schemas.py)가
+    # tzdata 패키지를 찾는다. 없으면 import 부터 ZoneInfoNotFoundError 로 실패한다.
+    "tzdata; sys_platform == 'win32'",
 ]
 
 [project.scripts]
