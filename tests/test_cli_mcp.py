@@ -412,13 +412,13 @@ def test_readme_carries_mcp_registry_name():
     assert f"mcp-name: {name}" in (ROOT / "README.md").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("readme", ["README.md", "README.en.md"])
-def test_readme_mcp_client_configs_run_the_real_entry_point(readme):
+@pytest.mark.parametrize("doc", ["docs/guide.md", "docs/guide.en.md"])
+def test_readme_mcp_client_configs_run_the_real_entry_point(doc):
     # Claude Desktop·Cursor·VS Code 설정을 그대로 복사해 쓰므로, JSON 이 깨지거나 명령 이름이
     # 패키지와 어긋나면 사용자는 "서버가 안 뜬다"만 보게 된다.
     import tomllib
 
-    text = (ROOT / readme).read_text(encoding="utf-8")
+    text = (ROOT / doc).read_text(encoding="utf-8")
     section = text[text.index("<!-- mcp-configs:start -->"):text.index("<!-- mcp-configs:end -->")]
     blocks = re.findall(r"```json\n(.*?)```", section, re.S)
     assert len(blocks) >= 3

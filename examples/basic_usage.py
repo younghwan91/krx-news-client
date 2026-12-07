@@ -8,7 +8,7 @@ from krx_news_client import get_disclosures, get_news
 
 
 def main() -> None:
-    # 키 없이 연합뉴스 마켓+ RSS. 개인·비상업 용도만 허용된다(README "뉴스 소스와 이용 조건").
+    # 키 없이 연합뉴스 마켓+ RSS. 개인·비상업 용도만 허용된다(docs/guide.md "뉴스 소스와 이용 조건").
     for article in get_news(limit=5):
         print(f"[{article.category}] {article.title} ({article.published_at:%m-%d %H:%M})")
 
