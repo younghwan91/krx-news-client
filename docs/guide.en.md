@@ -1,13 +1,19 @@
 # krx-news-client Guide
 
-New here? Start with the [README](../README.en.md).
+New here? Start with the [README](../README.en.md). · [한국어](guide.md)
 
 <!-- toc -->
 - [Detailed Usage](#detailed-usage)
+- [Terminal CLI](#terminal-cli)
+- [AI Agents (MCP) Setup](#ai-agents-mcp-setup)
+- [Examples Gallery](#examples-gallery)
+- [News Sources and Terms of Use](#news-sources-and-terms-of-use)
+- [Configuration](#configuration)
 - [Design Rationale](#design-rationale)
 - [Toss Caveats](#toss-caveats)
 - [Response Fields](#response-fields)
 - [Architecture](#architecture)
+- [Layout and Development](#layout-and-development)
 <!-- /toc -->
 
 ## Detailed Usage
@@ -15,6 +21,14 @@ New here? Start with the [README](../README.en.md).
 ### Synchronous Functions and DataFrames
 
 Functions you call once without `await`. They run in scripts and in Jupyter (where an event loop is already running, they use a fresh loop in a worker thread).
+
+| Function | Returns | Key |
+|---|---|---|
+| `get_news(tickers=["005930"])` | Latest Yonhap section articles | none |
+| `get_disclosures(["삼성전자"], keyword="자기주식", days=365)` | DART filings by stock code or DART company name; up to 10 years with tickers, 7 days for the whole market. Corrections left out by default | `DART_API_KEY` (free at [opendart.fss.or.kr](https://opendart.fss.or.kr/)) |
+| `read_disclosure("20261126000830")` | Filing text for a receipt number | `DART_API_KEY` |
+| `search_news("삼성전자", tickers=["005930"])` | Naver news search results | `NAVER_CLIENT_ID` and `NAVER_CLIENT_SECRET` (free from the [Naver Developers console](https://developers.naver.com/apps/#/register) with the "Search" API enabled) |
+| `find_company("현대자동차")` | A listed company's stock code and DART corp code | `DART_API_KEY` |
 
 ```python
 from krx_news_client import find_company, get_disclosures, get_news, read_disclosure, search_news, to_dataframe
@@ -118,7 +132,7 @@ The same scraper instance can be called across multiple `asyncio.run` invocation
 
 ### Toss: Article Bodies & Per-Ticker History
 
-> Since about 2026-10-30 (first confirmed 2026-11-26, rechecked 12-06) Toss blocks session-less requests, so the calls below raise `TossBlockedError`. Get news from `YonhapScraper` or `NaverNewsScraper` (see the README).
+> Since about 2026-10-30 (first confirmed 2026-11-26, rechecked 12-06) Toss blocks session-less requests, so the calls below raise `TossBlockedError`. Get news from `YonhapScraper` or `NaverNewsScraper` (see [Yonhap RSS](#yonhap-rss) and [Naver Search API](#naver-search-api)).
 
 ```python
 from datetime import date
@@ -132,6 +146,173 @@ async with TossScraper() as scraper:
     items, _ = await scraper.company_news_page("005930", number=1)  # One page as raw dict
 ```
 
+## Terminal CLI
+
+After `pip install krx-news-client` (0.6.0 or later), run `krx-news` directly instead of `uvx krx-news-client`.
+
+| Command | What it does | Key |
+|---|---|---|
+| `krx-news` (`news`) | Latest Yonhap section articles. `-t 005930` for one stock, `--json` for JSON. Company names such as `-t 삼성전자` need `DART_API_KEY` | none |
+| `krx-news watch` | Prints only unseen articles (every 60 s) and filings (every 5 min). `--json` prints one JSON object per line (JSON Lines) to pipe into `jq` or a bot. `Ctrl+C` to stop | filings need `DART_API_KEY` |
+| `krx-news dart -k 자기주식` | Recent filings by stock, title keyword or market. Correction filings are left out by default | `DART_API_KEY` |
+| `krx-news dart -t 현대자동차 -d 365` | One company's filings for a year; up to 10 years with tickers | `DART_API_KEY` |
+| `krx-news dart -t 삼성전자 --since 2026-01-01` | From that date to today (KST), so you don't have to count days. Can't be combined with `-d`; the same range limits apply | `DART_API_KEY` |
+| `krx-news dart -t 삼성전자 -d 365 --csv 삼성전자.csv` | Saves the result as a CSV that opens in Excel as is (`news` too). Cells starting with `=`, `-` and the like get a leading `'` so Excel does not run them as formulas | `DART_API_KEY` |
+| `krx-news doc 20261126000830` | The filing document for a receipt number, as plain text | `DART_API_KEY` |
+| `krx-news search 삼성전자` | Naver news search, with source links | `NAVER_CLIENT_ID`, `_SECRET` |
+| `krx-news doctor` | Checks keys, network and optional installs; for a missing key it shows where to get it and the command for your OS (PowerShell on Windows). Never prints key values | none |
+
+## AI Agents (MCP) Setup
+
+In Claude Code, register the server with one command:
+
+```bash
+claude mcp add krx-news -e DART_API_KEY=your-key -- uvx --from 'krx-news-client[mcp]' krx-news-client-mcp
+```
+
+<!-- mcp-configs:start -->
+<details>
+<summary>Claude Desktop, Cursor and VS Code setup</summary>
+
+All three need [uv](https://docs.astral.sh/uv/getting-started/installation/) installed (`uvx` fetches and runs the package). If Claude Desktop on macOS cannot find `uvx`, put the full path from `which uvx` in `"command"`.
+
+**Claude Desktop**: open `claude_desktop_config.json` via Settings → Developer → Edit Config (macOS `~/Library/Application Support/Claude/`, Windows `%APPDATA%\Claude\`). Save, then quit and reopen the app.
+
+```json
+{
+  "mcpServers": {
+    "krx-news": {
+      "command": "uvx",
+      "args": ["--from", "krx-news-client[mcp]", "krx-news-client-mcp"],
+      "env": { "DART_API_KEY": "your-key" }
+    }
+  }
+}
+```
+
+**Cursor**: put it in `~/.cursor/mcp.json` (all projects) or the project's `.cursor/mcp.json`.
+
+```json
+{
+  "mcpServers": {
+    "krx-news": {
+      "command": "uvx",
+      "args": ["--from", "krx-news-client[mcp]", "krx-news-client-mcp"],
+      "env": { "DART_API_KEY": "your-key" }
+    }
+  }
+}
+```
+
+**VS Code**: put it in the project's `.vscode/mcp.json`. VS Code asks for the key on first start and stores it, so it never sits in the file.
+
+```json
+{
+  "inputs": [
+    { "type": "promptString", "id": "dart-key", "description": "DART API key (opendart.fss.or.kr)", "password": true }
+  ],
+  "servers": {
+    "krx-news": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["--from", "krx-news-client[mcp]", "krx-news-client-mcp"],
+      "env": { "DART_API_KEY": "${input:dart-key}" }
+    }
+  }
+}
+```
+
+</details>
+<!-- mcp-configs:end -->
+
+| Tool | What it does |
+|---|---|
+| `recent_disclosures` | Filings by stock code or company name, title keyword (`유상증자`, `자기주식`, `공급계약`) or market; up to 10 years with a ticker, 7 days for the whole market |
+| `read_disclosure` | The filing text for a receipt number (up to `max_chars`) |
+| prompt `disclosure_briefing` | Reads one company's recent major filings and sums up each in three lines |
+
+Ask things like "read this week's filings for 에코프로 and tell me what was decided". There are deliberately no news tools: Yonhap RSS forbids AI use and the Naver Search API terms forbid feeding results to AI ([News Sources and Terms of Use](#news-sources-and-terms-of-use)). Every tool is read-only.
+
+## Examples Gallery
+
+The snippets below run inside `async with DartScraper.from_env() as dart, YonhapScraper() as yna, NaverNewsScraper.from_env() as naver:` (with `from datetime import date` and `from krx_news_client import DartScraper, Deduplicator, NaverNewsScraper, YonhapScraper`). Every snippet is executed against mocked responses by [`tests/test_readme_gallery.py`](../tests/test_readme_gallery.py).
+
+<!-- gallery:start -->
+**Disclosure alert for a watchlist** — one turn of a polling loop. Only new filings, corrections skipped.
+
+```python
+watch, seen = {"005930", "000660"}, Deduplicator()
+for d in seen.filter_new(await dart.scrape_disclosures()):
+    if d.ticker in watch and not d.is_correction: print(d.company, d.title, d.url)
+```
+
+**Breaking news for a watchlist** — pick watchlist articles out of the Yonhap Market+ feed, no key needed.
+
+```python
+watch = {"101000", "005930"}
+for a in await yna.scrape_news(["market", "industry"]):
+    if watch & set(a.tickers): print(f"{a.published_at:%H:%M}  {a.title}  {a.url}")
+```
+
+**News search for a company** — search by company name and print oldest first, with the source link (Naver terms).
+
+```python
+news = await naver.search_news("삼성전자", tickers=["005930"], since=date(2026, 11, 20))
+for a in reversed(news):  # results are newest first
+    print(f"{a.published_at:%m-%d %H:%M}  {a.title}  {a.original_url}")
+```
+
+**News and filings on one timeline** — both models share `published_at` (KST), `source` and `title`.
+
+```python
+news = await naver.search_news("삼성전자", tickers=["005930"], since=date(2026, 11, 20), limit=20)
+filings = [d for d in await dart.scrape_disclosures(bgn_de="20261120") if d.ticker == "005930"]
+for x in sorted([*news, *filings], key=lambda x: x.published_at): print(x.published_at.date(), x.source, x.title)
+```
+
+**A filing as LLM input** — fetch the document zip by receipt number and turn the tag-free body into a prompt. Pass `prompt` to whichever LLM SDK you use.
+
+```python
+d = next(d for d in await dart.scrape_disclosures() if not d.is_correction)
+[doc, *_] = await dart.fetch_document(d.rcept_no)
+prompt = f"Summarize this filing in three lines.\n\n# {d.title}\n\n{doc.text[:4000]}"
+```
+<!-- gallery:end -->
+
+## News Sources and Terms of Use
+
+News is other people's content, and each source allows a different scope. The library only makes the requests; keeping to these terms is up to the caller (checked on each official page on 2026-11-26).
+
+- **Yonhap RSS**: `robots.txt` allows `/rss/`. Per the [RSS page](https://www.yna.co.kr/rss/index) the feeds are for **non-commercial blogs and personal use only**, and each feed carries "no unauthorized reproduction or redistribution, no AI training or use". Commercial use needs a separate agreement with Yonhap.
+- **Naver Search API**: the [terms](https://developers.naver.com/products/terms/) require showing that results are Naver search results with the original source and link, forbid **storing or caching results** (except up to 21 days on a server for history), and forbid **feeding the data to AI or giving it to third parties**. It does not suit long-term storage or backtest datasets.
+- **DART** is the Financial Supervisory Service's official Open API, suited to storing and analysing filings. For LLM input or backtest storage, use DART filings.
+- Naver Finance pages (`finance.naver.com`) are `Disallow: /` in robots, so this library does not scrape them. Google News RSS (`news.google.com/rss`) is also disallowed by robots and is not included.
+
+## Configuration
+
+Keys come from environment variables. To pass one in code, use `get_disclosures(..., api_key="…")` or `DartScraper("key")`. Check your setup with `krx-news doctor`.
+
+| Variable | Used for | When missing |
+|---|---|---|
+| `DART_API_KEY` | Filing lists and text, company-name lookup | `ValueError` explaining how to get a key |
+| `DART_API_KEY_2`, `DART_API_KEY_3` | Backup keys; used once a key's daily quota (20,000 calls) runs out | Only the first key is used |
+| `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | Naver news search | `NaverKeyMissingError` |
+| `NO_COLOR` | Turns off CLI colours | Colours on a terminal |
+
+Values you are most likely to change:
+
+| Value | Default | Meaning |
+|---|---|---|
+| `get_disclosures(days=…)` | 1 | Days back, today included. Up to 3,660 with at most 10 tickers; 7 for more tickers or the whole market |
+| `get_disclosures(include_corrections=…)` | `False` | Whether to include corrected filings |
+| `get_news(feeds=…)` | `"market"` | Yonhap sections: `market`, `economy`, `industry`, `news` |
+| `search_news(limit=…)` | 100 | Maximum Naver results (1–1,099) |
+| `read_disclosure(max_chars=…)` | 8000 | The filing text is cut at this many characters |
+| `Deduplicator(max_size=…)` | 50,000 | How many keys the polling dedup remembers |
+| Scraper class `timeout`, `max_retries` | 15 s, 3 | Only 429 and 5xx are retried. `min_delay`/`max_delay` is the pause between requests (Yonhap 0.5–1 s) |
+
+The library writes nothing to disk. Only the DART company list is kept in process memory, for a day.
+
 ## Design Rationale
 
 - **A library, not a server.** No scheduler, cache, or storage layer. It queries sources on demand inside the caller's process and returns normalized records; persistence belongs to the caller ([quant-airflow](https://github.com/younghwan91/quant-airflow) uses this library to ingest into TimescaleDB). Same philosophy as [kiwoom-client](https://github.com/younghwan91/kiwoom-client).
@@ -141,6 +322,8 @@ async with TossScraper() as scraper:
 - **All timestamps are tz-aware KST.** Korean tickers are normalized to 6 digits.
 
 ## Toss Caveats
+
+> **Blocked since about 2026-10-30:** Toss rejects requests without browser session cookies with `400 invalid-client-state`. A daily collector using this library last succeeded on 2026-10-29 17:23 KST and first failed on 10-30 17:10; a recheck on 2026-12-06 still got the same 400 for both the dashboard and per-ticker news. On that response `TossScraper` does not retry and raises `TossBlockedError` (a subclass of `TossResponseError`). It does not imitate a browser session to get around the block. Get news from `YonhapScraper` or `NaverNewsScraper`. If Toss opens up again, the behaviour below still applies.
 
 Because Toss is an **unofficial internal API**, it may break or block requests without notice. Pitfalls verified on the per-ticker news endpoint (`/api/v2/news/companies/{code}`) as of 2026-09-15 and 2026-10-05:
 
@@ -231,3 +414,32 @@ flowchart LR
 ```
 
 `BaseScraper` handles shared transport concerns (retries on 429/5xx only, 429 backoff), while each scraper only parses source responses into normalized schemas.
+
+## Layout and Development
+
+```text
+src/krx_news_client/
+  easy.py         sync functions (get_news, get_disclosures, read_disclosure, search_news, find_company)
+  queries.py      filing query rules shared by the CLI, MCP and sync functions
+  companies.py    company name <-> stock code (DART company list)
+  cli.py          krx-news command     doctor.py   key and network check
+  mcp_server.py   MCP server for AI agents (DART only)
+  frame.py        to_dataframe         dedup.py    Deduplicator     redact.py   key masking
+  models/         NewsArticle, Disclosure, DisclosureDocument, Company
+  scrapers/       base (HTTP, retries) · dart · yonhap · naver · toss
+tests/            pytest + pytest-httpx mocks (README snippets are run too)
+examples/         basic_usage.py, stock_alert.py, filings_to_csv.py
+scripts/          documentation images (not shipped in the package)
+```
+
+To run from source (with [uv](https://docs.astral.sh/uv/)):
+
+```bash
+git clone https://github.com/younghwan91/krx-news-client.git && cd krx-news-client
+uv run --extra dev pytest tests/ -q          # tests (mocked, no network)
+uv run --extra dev ruff check src tests      # lint
+uv run krx-news doctor                       # key and network check
+uv run krx-news dart -t 삼성전자 -d 30        # a real DART call (needs DART_API_KEY)
+```
+
+Module call flows and the external API specs are in [ARCHITECTURE.md](../ARCHITECTURE.md) (Korean). Contribution rules are in [CONTRIBUTING.md](../CONTRIBUTING.md).

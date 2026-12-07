@@ -1,6 +1,7 @@
-"""README 의 빠른 시작·예제 갤러리 코드 조각을 목 응답으로 실제로 실행한다.
+"""가이드(docs/guide*.md)의 예제 갤러리와 README 의 빠른 시작·DataFrame 조각을
+목 응답으로 실제로 실행한다.
 
-README 예제가 API 이름·인자가 바뀐 뒤에도 그대로 남아 깨지는 것을 막는다. 조각은
+문서 예제가 API 이름·인자가 바뀐 뒤에도 그대로 남아 깨지는 것을 막는다. 조각은
 Jupyter 처럼 최상위 ``await`` 를 쓰므로 ``PyCF_ALLOW_TOP_LEVEL_AWAIT`` 로 컴파일한다.
 """
 
@@ -17,6 +18,7 @@ from krx_news_client import DartScraper, Deduplicator, NaverNewsScraper, YonhapS
 
 ROOT = Path(__file__).resolve().parent.parent
 READMES = ["README.md", "README.en.md"]
+GUIDES = ["docs/guide.md", "docs/guide.en.md"]
 FENCE = re.compile(r"```python\n(.*?)```", re.S)
 
 
@@ -34,28 +36,28 @@ def _quick_start(name: str) -> str:
     return _blocks((ROOT / name).read_text(encoding="utf-8"))[0]
 
 
-GALLERY = [(name, i, code) for name in READMES for i, code in enumerate(_gallery(name))]
+GALLERY = [(name, i, code) for name in GUIDES for i, code in enumerate(_gallery(name))]
 
 
 async def _run(code: str, namespace: dict) -> None:
     compiled = compile(code, "<readme>", "exec", flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
-    result = eval(compiled, namespace)  # noqa: S307 -- README 코드 조각 실행이 목적
+    result = eval(compiled, namespace)  # noqa: S307 -- 문서 코드 조각 실행이 목적
     if result is not None:
         await result
 
 
 def test_gallery_found():
     # 갤러리 표식이 사라지면 아래 테스트가 0건으로 조용히 통과한다.
-    for name in READMES:
+    for name in GUIDES:
         assert len(_gallery(name)) >= 3, name
 
 
 def test_gallery_matches_across_languages():
-    # 한/영 README 의 코드가 갈라지지 않게 -- 주석만 다를 수 있다.
+    # 한/영 가이드의 갤러리 코드가 갈라지지 않게 -- 주석만 다를 수 있다.
     def strip(code: str) -> list[str]:
         return [re.sub(r"\s+#.*$", "", line) for line in code.splitlines()]
 
-    ko, en = _gallery("README.md"), _gallery("README.en.md")
+    ko, en = _gallery("docs/guide.md"), _gallery("docs/guide.en.md")
     assert len(ko) == len(en)
     for a, b in zip(ko, en, strict=True):
         assert [re.sub(r'f?"[^"]*"', '""', x) for x in strip(a)] == [
