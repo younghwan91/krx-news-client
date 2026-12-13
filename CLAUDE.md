@@ -34,3 +34,9 @@ uv run --extra dev --with mypy mypy        # CI typecheck 잡. 오류를 끄는 
 - DART 키(`DART_API_KEY`, `_2`, `_3`)는 `~/git/quant-airflow/.env` 에 있고 Airflow 수집과 같은 키다(키당 일 20,000건).
   실 API 로 대량 백필을 돌리면 그날 수집 한도를 먹는다 — 사용자 확인 후에.
 - 공개 레포다. 커밋·README 에 키·사내 정보를 넣지 않는다.
+
+## Branches (git flow)
+
+- Work PRs (`feat/`, `fix/`, `docs/`, `chore/`) target `develop` and squash-merge.
+- `main` takes only `release/x.y.z` (merge commit, then tag `vx.y.z`) and `hotfix/` (then merge `main` back into `develop`).
+- Both branches are protected by rulesets ("main via PR", "develop via PR"), with strict status checks; direct pushes are rejected.
