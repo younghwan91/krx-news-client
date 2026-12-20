@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
-    branches: [main]
+    branches: [main, develop]
 
 # 테스트·린트만 하므로 저장소 읽기 권한이면 된다(AUDIT_MASTER S3).
 permissions:
