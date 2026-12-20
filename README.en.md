@@ -83,6 +83,8 @@ claude mcp add krx-news -e DART_API_KEY=your-key -- uvx --from 'krx-news-client[
 
 Provides `recent_disclosures`, `read_disclosure`, and prompt `disclosure_briefing` (news sources are excluded because their terms forbid AI use). For Claude Desktop, Cursor, and VS Code JSON configs, see the [Guide](docs/guide.en.md#ai-agents-mcp-setup).
 
+Financial statements are handled by [fin-checkup](https://github.com/younghwan91/fin-checkup) — an MCP server that reads 17 financial ratios with their formulas, no DART API key needed.
+
 ## What It Does
 
 | Source | Data | Collection Method | Key |
