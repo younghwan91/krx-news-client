@@ -21,13 +21,11 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Iterable
-from datetime import datetime
-from email.utils import parsedate_to_datetime
 
 from lxml import etree
 
-from krx_news_client.models.schemas import KST, NewsArticle, NewsCategory, NewsSource
-from krx_news_client.scrapers.base import LIBRARY_USER_AGENT, BaseScraper
+from krx_news_client.models.schemas import NewsArticle, NewsCategory, NewsSource
+from krx_news_client.scrapers.base import LIBRARY_USER_AGENT, BaseScraper, parse_rfc822_date
 
 logger = logging.getLogger(__name__)
 
@@ -72,27 +70,8 @@ def extract_tickers(*texts: str) -> list[str]:
     return list(seen)
 
 
-def parse_rss_date(text: str | None) -> datetime | None:
-    """RFC 822 ``pubDate``(``Thu, 26 Nov 2026 19:49:41 +0900``)를 KST tz datetime 으로.
-
-    tz 가 없는 값은 KST 로 보고, 있는 값은 KST 로 바꾼다 -- naive 로 두면 소비자의
-    ``timestamptz`` 컬럼에서 9시간 밀린다.
-
-    Args:
-        text: ``pubDate`` 문자열. None·빈 문자열이면 None.
-
-    Returns:
-        KST tz 가 붙은 datetime. 비었거나 해석할 수 없으면 None.
-    """
-    if not text:
-        return None
-    try:
-        parsed = parsedate_to_datetime(text.strip())
-    except (TypeError, ValueError):
-        return None
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=KST)
-    return parsed.astimezone(KST)
+#: RSS ``pubDate`` 파서. 정의는 ``base.parse_rfc822_date``; 이 이름은 하위호환 별칭이다.
+parse_rss_date = parse_rfc822_date
 
 
 class YonhapScraper(BaseScraper):
@@ -215,7 +194,7 @@ class YonhapScraper(BaseScraper):
         """
         title = (item.findtext("title") or "").strip()
         url = (item.findtext("link") or item.findtext("guid") or "").strip()
-        published_at = parse_rss_date(item.findtext("pubDate"))
+        published_at = parse_rfc822_date(item.findtext("pubDate"))
         if not title or not url or published_at is None:
             return None
         summary = (item.findtext("description") or "").strip()

@@ -6,7 +6,8 @@ import logging
 import random
 import time
 from abc import ABC, abstractmethod
-from datetime import datetime
+from datetime import date, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any, Self
 
 import httpx
@@ -64,6 +65,59 @@ def make_article_id(source: str, url: str) -> str:
     """
     url_hash = hashlib.md5(url.encode()).hexdigest()[:12]
     return f"{source}:{url_hash}"
+
+
+def kst_if_naive(moment: datetime) -> datetime:
+    """tz 없는 시각은 KST 벽시계로 본다. tz 가 있으면 그대로 둔다.
+
+    한국 소스는 오프셋 없는 KST 를 준다. naive 로 두면 소비자의 ``timestamptz`` 컬럼에서
+    9시간 밀린다 -- 이 규칙을 소스마다 따로 적지 않고 여기 한 곳에 둔다.
+
+    Args:
+        moment: 시각.
+
+    Returns:
+        tz 있는 ``datetime``. 이미 tz 가 있으면 ``moment`` 그대로(오프셋을 바꾸지 않는다).
+    """
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=KST)
+
+
+def parse_rfc822_date(text: str | None) -> datetime | None:
+    """RFC 822 ``pubDate``(``Thu, 26 Nov 2026 19:49:41 +0900``)를 KST tz datetime 으로.
+
+    tz 가 없는 값은 KST 로 보고(``kst_if_naive``), 있는 값은 KST 로 바꾼다. 연합뉴스 RSS 와
+    네이버 검색 API 가 같은 형식을 쓴다.
+
+    Args:
+        text: ``pubDate`` 문자열. None·빈 문자열이면 None.
+
+    Returns:
+        KST tz 가 붙은 datetime. 비었거나 해석할 수 없으면 None.
+    """
+    if not text:
+        return None
+    try:
+        parsed = parsedate_to_datetime(text.strip())
+    except (TypeError, ValueError):
+        return None
+    return kst_if_naive(parsed).astimezone(KST)
+
+
+def since_to_datetime(since: date | datetime | None) -> datetime | None:
+    """``since`` 인자를 tz 있는 비교용 시각으로 맞춘다.
+
+    Args:
+        since: ``date`` 면 그날 00:00 KST, naive ``datetime`` 이면 KST 로 본다.
+            tz 있는 ``datetime`` 은 그대로.
+
+    Returns:
+        tz 있는 ``datetime``. ``since`` 가 None 이면 None.
+    """
+    if since is None:
+        return None
+    if not isinstance(since, datetime):
+        return datetime(since.year, since.month, since.day, tzinfo=KST)
+    return kst_if_naive(since)
 
 
 def _is_retryable_status(status_code: int) -> bool:
