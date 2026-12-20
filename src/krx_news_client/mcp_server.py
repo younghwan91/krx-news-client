@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from krx_news_client._version import package_version
 from krx_news_client.queries import (
     MAX_COMPANY_DAYS,
     MAX_DAYS,
@@ -82,14 +83,12 @@ def build_server(
             "krx-news-client-mcp needs the mcp extra: pip install 'krx-news-client[mcp]'"
         ) from e
 
-    from krx_news_client.cli import _version
-
     server = MCPServer(
         name="krx-news-client",
         title="DART 전자공시 (Korean stock filings)",
         instructions=_INSTRUCTIONS,
         website_url="https://github.com/younghwan91/krx-news-client#ai-에이전트mcp",
-        version=_version(),
+        version=package_version(),
     )
     read_only = ToolAnnotations(readOnlyHint=True, openWorldHint=True, idempotentHint=True)
 
@@ -255,9 +254,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--version", action="store_true", help="버전을 찍고 끝낸다")
     args = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
     if args.version:
-        from krx_news_client.cli import _version
-
-        print(f"krx-news-client-mcp {_version()}")
+        print(f"krx-news-client-mcp {package_version()}")
         return 0
     build_server().run("stdio")
     return 0
