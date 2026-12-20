@@ -157,3 +157,15 @@ def test_importing_the_cli_does_not_load_bs4():
     # bs4 import 는 약 65ms 다. `krx-news` 를 띄울 때마다 내던 값이다.
     code = "import sys, krx_news_client.cli; raise SystemExit('bs4' in sys.modules)"
     assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
+
+
+def test_no_module_imports_bs4():
+    # beautifulsoup4 는 dev 의존성일 뿐이다.
+    # 어느 모듈이든 다시 import 하면 설치 사용자에게서 깨진다.
+    code = (
+        "import importlib, pkgutil, sys, krx_news_client as p\n"
+        "for m in pkgutil.walk_packages(p.__path__, p.__name__ + '.'):\n"
+        "    importlib.import_module(m.name)\n"
+        "raise SystemExit('bs4' in sys.modules)"
+    )
+    assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0

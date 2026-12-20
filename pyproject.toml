@@ -26,7 +26,6 @@ classifiers = [
 
 dependencies = [
     "httpx>=0.27.0",
-    "beautifulsoup4>=4.12.0",
     "lxml>=5.0.0",
     "pydantic>=2.0.0",
     # Windows 에는 IANA 시간대 DB 가 없어 ZoneInfo("Asia/Seoul")(models/schemas.py)가
@@ -55,6 +54,8 @@ pandas = [
     "pandas>=2.0",
 ]
 dev = [
+    # 테스트가 예전 BeautifulSoup 구현과 출력을 견준다(tests/test_document_text.py). 런타임에는 쓰지 않는다.
+    "beautifulsoup4>=4.12.0",
     "mcp>=2.0,<3",
     "pandas>=2.0",
     "pytest>=8.0",
