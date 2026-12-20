@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 import httpx
 import pytest
@@ -298,6 +298,27 @@ class TestCompanyNews:
             articles = await scraper.scrape_company_news("005930", since=date(2026, 9, 10))
         assert [a.news_id for a in articles] == ["edge"]
 
+    @pytest.mark.parametrize(
+        "since",
+        [datetime(2026, 9, 10, 9, 0), datetime(2026, 9, 10, 0, 0, tzinfo=UTC)],
+        ids=["naive-is-kst", "aware-kept"],
+    )
+    async def test_since_datetime_is_compared_in_kst(self, httpx_mock, since):
+        httpx_mock.add_response(
+            json=_company_page(
+                [
+                    _company_item("edge", "2026-09-10T09:00:00"),
+                    _company_item("before", "2026-09-10T08:59:59"),
+                ],
+                last_page=False,
+            )
+        )
+        httpx_mock.add_response(json=_company_page([], last_page=False))
+        async with TossScraper() as scraper:
+            scraper.min_delay = scraper.max_delay = 0
+            articles = await scraper.scrape_company_news("005930", since=since)
+        assert [a.news_id for a in articles] == ["edge"]
+
     async def test_keeps_stock_codes_and_news_type(self, httpx_mock):
         item = {**_company_item("a", "2026-09-15T10:00:00"), "stockCodes": ["A005930"],
                 "newsType": "NORMAL"}
@@ -460,3 +481,26 @@ class TestCompanyNewsPaginationLimits:
             scraper.min_delay = scraper.max_delay = 0
             with pytest.raises(httpx.HTTPStatusError):
                 await scraper.scrape_company_news("005930")
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"text": "Bad Request"},
+            {"json": ["bad-request.pagination-limit"]},
+            {"json": {"error": "bad-request.pagination-limit"}},
+            {"json": {"error": None}},
+            {"json": {"error": {"code": None}}},
+        ],
+        ids=["not-json", "json-list", "error-is-string", "error-null", "code-null"],
+    )
+    async def test_400_without_a_known_error_code_is_a_plain_http_error(self, httpx_mock, body):
+        # 한계(pagination-limit)도 차단(invalid-client-state)도 아닌 400 은 그대로 올린다.
+        httpx_mock.add_response(
+            json=_company_page([_company_item("a", "2026-09-15T10:00:00")], last_page=False)
+        )
+        httpx_mock.add_response(status_code=400, **body)
+        async with TossScraper() as scraper:
+            scraper.min_delay = scraper.max_delay = 0
+            with pytest.raises(httpx.HTTPStatusError):
+                await scraper.scrape_company_news("005930", max_pages=5)
+        assert len(httpx_mock.get_requests()) == 2

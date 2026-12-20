@@ -10,8 +10,8 @@ from typing import Any
 
 import httpx
 
-from krx_news_client.models.schemas import KST, NewsArticle, NewsCategory, NewsSource
-from krx_news_client.scrapers.base import BaseScraper
+from krx_news_client.models.schemas import NewsArticle, NewsCategory, NewsSource
+from krx_news_client.scrapers.base import BaseScraper, kst_if_naive, since_to_datetime
 
 logger = logging.getLogger(__name__)
 
@@ -105,20 +105,21 @@ class TossBlockedError(TossResponseError):
         super().__init__(BLOCKED_HELP)
 
 
-def _is_blocked(response: httpx.Response) -> bool:
-    """응답이 토스의 세션 차단(400 ``invalid-client-state``)인가.
+def _has_error_code(response: httpx.Response, code: str) -> bool:
+    """400 응답의 ``error.code`` 가 ``code`` 인가(세션 차단·오프셋 한계를 가린다).
 
     Args:
         response: 검사할 응답.
+        code: 토스 오류 코드(``BLOCKED_ERROR_CODE``·``PAGINATION_LIMIT_CODE``).
 
     Returns:
-        400 이고 ``error.code`` 가 ``BLOCKED_ERROR_CODE`` 면 True. 본문이 JSON 이
-        아니거나 모양이 다르면 False.
+        400 이고 ``error.code`` 가 ``code`` 면 True. 본문이 JSON 이 아니거나 모양이
+        다르면 False.
     """
     if response.status_code != 400:
         return False
     try:
-        return (response.json().get("error") or {}).get("code") == BLOCKED_ERROR_CODE
+        return (response.json().get("error") or {}).get("code") == code
     except (ValueError, AttributeError):
         return False
 
@@ -158,6 +159,18 @@ def news_id_from_url(url: str) -> str | None:
         return str(json.loads(params["contentParams"][0])["id"])
     except (KeyError, IndexError, ValueError, TypeError):
         return None
+
+
+def _resolve_news_id(news_id_or_url: str) -> str | None:
+    """newsId 는 그대로, 토스 기사 URL 이면 거기서 newsId 를 꺼낸다.
+
+    Args:
+        news_id_or_url: 토스 newsId 또는 토스 기사 URL.
+
+    Returns:
+        newsId. URL 인데 newsId 를 꺼낼 수 없으면 None.
+    """
+    return news_id_from_url(news_id_or_url) if "://" in news_id_or_url else news_id_or_url
 
 
 def normalize_stock_code(code: str) -> str:
@@ -208,24 +221,6 @@ def ticker_list(tickers: str | Sequence[str] | None) -> list[str]:
     if isinstance(tickers, str):
         return [tickers]
     return list(tickers)
-
-
-def _is_pagination_limit(response: httpx.Response) -> bool:
-    """400 응답이 토스의 오프셋 한계(``bad-request.pagination-limit``)인가.
-
-    Args:
-        response: 검사할 응답.
-
-    Returns:
-        400 이고 ``error.code`` 가 ``PAGINATION_LIMIT_CODE`` 면 True. 본문이 JSON 이
-        아니거나 모양이 다르면 False.
-    """
-    if response.status_code != 400:
-        return False
-    try:
-        return (response.json().get("error") or {}).get("code") == PAGINATION_LIMIT_CODE
-    except (ValueError, AttributeError):
-        return False
 
 
 def extract_body_text(blocks: list[dict[str, Any]] | None) -> str:
@@ -286,7 +281,7 @@ class TossScraper(BaseScraper):
         try:
             return await super()._request(method, url, **kwargs)
         except httpx.HTTPStatusError as e:
-            if _is_blocked(e.response):
+            if _has_error_code(e.response, BLOCKED_ERROR_CODE):
                 raise TossBlockedError(e.response) from e
             raise
 
@@ -407,7 +402,7 @@ class TossScraper(BaseScraper):
             httpx.HTTPStatusError: 400·404 외의 HTTP 오류(재시도 후).
             httpx.RequestError: 연결·타임아웃 오류(재시도 후).
         """
-        news_id = news_id_from_url(news_id_or_url) if "://" in news_id_or_url else news_id_or_url
+        news_id = _resolve_news_id(news_id_or_url)
         if not news_id:
             return None
         try:
@@ -442,7 +437,7 @@ class TossScraper(BaseScraper):
         """
         # URL(→ ``NewsArticle.id`` 해시)은 요청한 ID 로 만든다 -- 응답의 ``id`` 가
         # 형식이 달라도 소비자의 dedup 키가 흔들리지 않게.
-        news_id = news_id_from_url(news_id_or_url) if "://" in news_id_or_url else news_id_or_url
+        news_id = _resolve_news_id(news_id_or_url)
         detail = await self.fetch_article_detail_raw(news_id_or_url)
         if not news_id or not detail or not detail.get("title"):
             return None
@@ -548,7 +543,7 @@ class TossScraper(BaseScraper):
         """
         stock_code = self._validate_code(code)
         self._validate_page(1, page_size)
-        since_at = self._since_to_datetime(since)
+        since_at = since_to_datetime(since)
 
         last_allowed_page = MAX_COMPANY_NEWS_OFFSET // page_size
         by_id: dict[str, NewsArticle] = {}
@@ -565,7 +560,7 @@ class TossScraper(BaseScraper):
             except httpx.HTTPStatusError as e:
                 # 토스가 한계를 낮춰도 모은 것까지는 돌려준다. 1페이지부터 400 이면
                 # 한계가 아니라 다른 문제라 그대로 올린다.
-                if page > 1 and _is_pagination_limit(e.response):
+                if page > 1 and _has_error_code(e.response, PAGINATION_LIMIT_CODE):
                     logger.warning(
                         "Toss company news %s: server pagination limit at page %d",
                         stock_code, page,
@@ -634,23 +629,6 @@ class TossScraper(BaseScraper):
                 "Toss answers 400 pagination-limit beyond that offset"
             )
 
-    @staticmethod
-    def _since_to_datetime(since: date | datetime | None) -> datetime | None:
-        """``since`` 를 tz 있는 비교용 시각으로 바꾼다.
-
-        Args:
-            since: ``date`` 면 그날 00:00 KST, naive ``datetime`` 이면 KST 로 본다.
-                tz 있는 ``datetime`` 은 그대로.
-
-        Returns:
-            tz 있는 ``datetime``. ``since`` 가 None 이면 None.
-        """
-        if since is None:
-            return None
-        if not isinstance(since, datetime):
-            return datetime(since.year, since.month, since.day, tzinfo=KST)
-        return since if since.tzinfo is not None else since.replace(tzinfo=KST)
-
     def _parse_company_item(self, item: dict[str, Any]) -> NewsArticle | None:
         """종목별 뉴스 항목 하나를 ``NewsArticle``(``STOCK`` 분류, ``nation="KR"``)로 바꾼다.
 
@@ -718,6 +696,4 @@ class TossScraper(BaseScraper):
             parsed = datetime.fromisoformat(text)
         except ValueError:
             return None
-        if parsed.tzinfo is None:
-            return parsed.replace(tzinfo=KST)
-        return parsed
+        return kst_if_naive(parsed)

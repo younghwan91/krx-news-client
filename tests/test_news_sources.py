@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import httpx
@@ -148,6 +148,20 @@ class TestNaver:
             articles = await scraper.search_news("삼성전자", since=date(2026, 11, 20))
         assert len(articles) == 2
         assert all(a.published_at.date() >= date(2026, 11, 20) for a in articles)
+
+    @pytest.mark.parametrize(
+        ("since", "expected"),
+        [
+            (datetime(2026, 11, 26, 15, 45), 2),  # naive 는 KST 로 본다(15:45 기사 포함)
+            (datetime(2026, 11, 26, 6, 46, tzinfo=UTC), 1),  # 15:46 KST
+        ],
+        ids=["naive-is-kst", "aware-kept"],
+    )
+    async def test_since_datetime_is_compared_in_kst(self, httpx_mock, since, expected):
+        httpx_mock.add_response(url=NAVER_URL, json=NAVER_JSON)
+        async with NaverNewsScraper("cid", "cs") as scraper:
+            articles = await scraper.search_news("삼성전자", since=since)
+        assert len(articles) == expected
 
     async def test_pages_until_limit(self, httpx_mock):
         def page(request: httpx.Request) -> httpx.Response:
