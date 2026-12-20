@@ -10,7 +10,7 @@ import zipfile
 import zlib
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, timedelta
-from typing import IO, Any
+from typing import IO, Any, NamedTuple, TypeVar
 
 import httpx
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
@@ -274,6 +274,68 @@ def _decode(raw: bytes) -> str:
     return raw.decode("utf-8", errors="replace")
 
 
+_T = TypeVar("_T")
+
+
+class _Rejected(NamedTuple):
+    """DART 가 성공(000)·데이터 없음(013)이 아닌 상태로 답했다.
+
+    Attributes:
+        status: DART 상태 코드. 응답에서 못 읽었으면 list.json 은 None, zip API 는 ``"?"``.
+        message: DART 가 준 설명.
+    """
+
+    status: str | None
+    message: str | None
+
+
+def _read_list_page(resp: httpx.Response) -> dict[str, Any] | _Rejected:
+    """``list.json`` 응답 한 페이지를 읽는다.
+
+    Args:
+        resp: DART 응답.
+
+    Returns:
+        성공(000)이면 ``list`` 키를 채운 응답 dict, 데이터 없음(013)이면 ``list=[]``·
+        ``total_page=0``·``total_count=0`` 으로 채운 dict, 그 밖의 상태는 ``_Rejected``.
+
+    Raises:
+        DartAPIError: 본문이 JSON 객체가 아니다(점검 안내 HTML 등).
+    """
+    data = _json_object(resp, "list.json")
+    status = data.get("status")
+    if status == _OK:
+        data.setdefault("list", [])
+        return data
+    if status == _NO_DATA:
+        # 공시가 하루도 없는 구간은 실제로 존재한다. 오류가 아니다.
+        return {**data, "list": [], "total_page": 0, "total_count": 0}
+    return _Rejected(status, data.get("message"))
+
+
+def _read_zip(resp: httpx.Response) -> bytes | None | _Rejected:
+    """zip 을 주는 API(``corpCode.xml``·``document.xml``)의 응답을 읽는다.
+
+    DART 는 성공 시 zip 을, 실패 시 ``<result><status>`` XML 을 준다.
+
+    Args:
+        resp: DART 응답.
+
+    Returns:
+        zip 바이트, 데이터 없음(013)이면 None, 그 밖의 상태는 ``_Rejected``(상태를 못
+        읽으면 ``?``).
+    """
+    content = resp.content
+    if content[:2] == b"PK":
+        return content
+    status_match = re.search(rb"<status>(\d+)</status>", content)
+    message_match = re.search(rb"<message>(.*?)</message>", content, re.S)
+    status = status_match.group(1).decode() if status_match else "?"
+    if status == _NO_DATA:
+        return None
+    return _Rejected(status, _decode(message_match.group(1)) if message_match else "")
+
+
 class DartScraper(BaseScraper):
     """DART OpenAPI(공식, 키 필요) 공시 클라이언트.
 
@@ -410,38 +472,20 @@ class DartScraper(BaseScraper):
             httpx.HTTPStatusError: HTTP 오류(재시도 후).
             httpx.RequestError: 연결·타임아웃 오류(재시도 후).
         """
-        if not self.api_keys:
-            raise DartQuotaExceededError("no DART API key configured")
-
-        last_message = ""
-        for _ in range(len(self.api_keys)):
-            params = {
-                "crtfc_key": self._next_key(),
-                "bgn_de": bgn_de,
-                "end_de": end_de,
-                "page_no": str(page_no),
-                "page_count": str(page_count),
-            }
-            if corp_cls:
-                params["corp_cls"] = corp_cls
-            if corp_code:
-                # 회사 하나로 좁히면 DART 의 3개월 기간 제한이 없다(2026-12-06 확인: 10년도 000).
-                params["corp_code"] = corp_code
-
-            resp = await self.fetch(f"{self.base_url}/list.json", params=params)
-            data = _json_object(resp, "list.json")
-            status = data.get("status")
-            if status == _OK:
-                data.setdefault("list", [])
-                return data
-            if status == _NO_DATA:
-                # 공시가 하루도 없는 구간은 실제로 존재한다. 오류가 아니다.
-                return {**data, "list": [], "total_page": 0, "total_count": 0}
-            last_message = f"{status} {data.get('message')}"
-            if status != QUOTA_EXHAUSTED_STATUS:
-                raise DartAPIError(f"DART API error: {last_message}")
-        raise DartQuotaExceededError(
-            f"all {len(self.api_keys)} configured DART key(s) exhausted daily quota: {last_message}"
+        params = {
+            "bgn_de": bgn_de,
+            "end_de": end_de,
+            "page_no": str(page_no),
+            "page_count": str(page_count),
+        }
+        if corp_cls:
+            params["corp_cls"] = corp_cls
+        if corp_code:
+            # 회사 하나로 좁히면 DART 의 3개월 기간 제한이 없다(2026-12-06 확인: 10년도 000).
+            params["corp_code"] = corp_code
+        # "API" 는 예전부터 쓰던 오류 문구("DART API error: ...")를 그대로 두려는 이름이다.
+        return await self._get_rotating_keys(
+            f"{self.base_url}/list.json", params, "API", _read_list_page
         )
 
     async def search_disclosures_all(
@@ -541,29 +585,38 @@ class DartScraper(BaseScraper):
             httpx.HTTPStatusError: HTTP 오류(재시도 후).
             httpx.RequestError: 연결·타임아웃 오류(재시도 후).
         """
-        content = await self._fetch_zip(f"{self.base_url}/corpCode.xml", {}, "corpCode")
+        content = await self._get_rotating_keys(
+            f"{self.base_url}/corpCode.xml", {}, "corpCode", _read_zip
+        )
         if content is None:
             raise DartAPIError("DART corpCode error: 013 no data")
         # 수십 MB XML 파싱(0.5~1.5초)이 이벤트 루프를 막지 않게 스레드에서 돈다.
         return await asyncio.to_thread(parse_corp_code_xml, content)
 
-    async def _fetch_zip(self, url: str, params: dict[str, str], what: str) -> bytes | None:
-        """zip 을 주는 DART API 공통 처리. 데이터 없음(013)은 None.
+    async def _get_rotating_keys(
+        self,
+        url: str,
+        params: dict[str, str],
+        what: str,
+        read: Callable[[httpx.Response], _T | _Rejected],
+    ) -> _T:
+        """요청 하나를 키를 돌려 가며 보낸다. 모든 DART API 호출이 이 한 곳을 지난다.
 
-        DART 는 성공 시 zip 을, 실패 시 ``<result><status>`` XML 을 준다. 한도 초과(020)는
-        다음 키로 넘기고, 키가 다 차면 ``DartQuotaExceededError``, 그 외 상태는 ``DartAPIError``.
+        한도 초과(020)면 다음 키로 다시 보내고, 키가 다 차면 ``DartQuotaExceededError``,
+        그 외 오류 상태는 다음 키를 쓰지 않고 바로 ``DartAPIError``.
 
         Args:
             url: 요청 URL.
             params: ``crtfc_key`` 외의 쿼리 파라미터.
             what: 오류 메시지에 넣을 API 이름(예: ``"document"``).
+            read: 응답을 결과로 바꾸는 함수. 성공·데이터 없음이 아니면 ``_Rejected``.
 
         Returns:
-            zip 바이트. 데이터 없음(013)이면 None.
+            ``read`` 가 돌려준 결과.
 
         Raises:
             DartQuotaExceededError: 키가 없거나 모든 키가 일한도(020)를 소진했다.
-            DartAPIError: 013·020 외의 오류 상태(상태를 못 읽으면 ``?``).
+            DartAPIError: 000·013·020 외의 오류 상태, 또는 ``read`` 가 올린 것.
             httpx.HTTPStatusError: HTTP 오류(재시도 후).
             httpx.RequestError: 연결·타임아웃 오류(재시도 후).
         """
@@ -573,17 +626,11 @@ class DartScraper(BaseScraper):
         last_message = ""
         for _ in range(len(self.api_keys)):
             resp = await self.fetch(url, params={"crtfc_key": self._next_key(), **params})
-            content = resp.content
-            if content[:2] == b"PK":
-                return content
-            status_match = re.search(rb"<status>(\d+)</status>", content)
-            message_match = re.search(rb"<message>(.*?)</message>", content, re.S)
-            status = status_match.group(1).decode() if status_match else "?"
-            message = _decode(message_match.group(1)) if message_match else ""
-            last_message = f"{status} {message}"
-            if status == _NO_DATA:
-                return None
-            if status != QUOTA_EXHAUSTED_STATUS:
+            result = read(resp)
+            if not isinstance(result, _Rejected):
+                return result
+            last_message = f"{result.status} {result.message}"
+            if result.status != QUOTA_EXHAUSTED_STATUS:
                 raise DartAPIError(f"DART {what} error: {last_message}")
         raise DartQuotaExceededError(
             f"all {len(self.api_keys)} configured DART key(s) exhausted daily quota: {last_message}"
@@ -608,8 +655,8 @@ class DartScraper(BaseScraper):
             httpx.HTTPStatusError: HTTP 오류(재시도 후).
             httpx.RequestError: 연결·타임아웃 오류(재시도 후).
         """
-        content = await self._fetch_zip(
-            f"{self.base_url}/document.xml", {"rcept_no": rcept_no}, "document"
+        content = await self._get_rotating_keys(
+            f"{self.base_url}/document.xml", {"rcept_no": rcept_no}, "document", _read_zip
         )
         if content is None:
             return []

@@ -203,7 +203,7 @@ class TestDartListStatus:
     async def test_missing_status_is_an_api_error(self, httpx_mock):
         httpx_mock.add_response(json={"message": "?"})
         async with DartScraper("k") as dart:
-            with pytest.raises(DartAPIError):
+            with pytest.raises(DartAPIError, match=r"^DART API error: None \?$"):
                 await dart.search_disclosures(bgn_de="20261204", end_de="20261204")
 
     async def test_all_pages_on_013_is_one_request(self, httpx_mock):
@@ -307,6 +307,96 @@ class TestDartZipEndpoints:
         assert [d.filename for d in docs] == ["sub/a.xml"]
         assert docs[0].rcept_no == "20261204000001"
         assert docs[0].text == "공시 본문"
+
+
+class TestDartKeyRotation:
+    """키 회전 규칙은 ``list.json`` 과 zip API(``document.xml``·``corpCode.xml``)가 같다."""
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda dart: dart.search_disclosures(bgn_de="20261204", end_de="20261204"),
+            lambda dart: dart.fetch_document("20261204000001"),
+            lambda dart: dart.fetch_companies(),
+        ],
+        ids=["list", "document", "corpCode"],
+    )
+    async def test_no_keys_is_a_quota_error_without_request(self, httpx_mock, call):
+        async with DartScraper([]) as dart:
+            with pytest.raises(DartQuotaExceededError, match="^no DART API key configured$"):
+                await call(dart)
+        assert httpx_mock.get_requests() == []
+
+    async def test_zip_quota_on_every_key_tries_each_once(self, httpx_mock):
+        for n in (1, 2):
+            httpx_mock.add_response(content=_status_xml("020", f"초과{n}"))
+        async with DartScraper(["k1", "k2"]) as dart:
+            with pytest.raises(
+                DartQuotaExceededError,
+                match=r"^all 2 configured DART key\(s\) exhausted daily quota: 020 초과2$",
+            ):
+                await dart.fetch_document("20261204000001")
+        assert _keys(httpx_mock) == ["k1", "k2"]
+
+    async def test_zip_quota_then_other_error_is_an_api_error(self, httpx_mock):
+        httpx_mock.add_response(content=_status_xml("020", "초과"))
+        httpx_mock.add_response(content=_status_xml("010", "등록되지 않은 키"))
+        async with DartScraper(["k1", "k2"]) as dart:
+            with pytest.raises(DartAPIError, match="^DART corpCode error: 010 등록되지 않은 키$"):
+                await dart.fetch_companies()
+        assert _keys(httpx_mock) == ["k1", "k2"]
+
+    async def test_zip_other_error_does_not_try_the_next_key(self, httpx_mock):
+        httpx_mock.add_response(content=_status_xml("100", "부적절한 값"))
+        async with DartScraper(["k1", "k2"]) as dart:
+            with pytest.raises(DartAPIError, match="^DART document error: 100 부적절한 값$"):
+                await dart.fetch_document("20261204000001")
+        assert _keys(httpx_mock) == ["k1"]
+
+    async def test_quota_then_no_data_is_an_empty_result(self, httpx_mock):
+        httpx_mock.add_response(json={"status": "020", "message": "초과"})
+        httpx_mock.add_response(json={"status": "013", "message": "없음"})
+        httpx_mock.add_response(content=_status_xml("020", "초과"))
+        httpx_mock.add_response(content=_status_xml("013", "없음"))
+        async with DartScraper(["k1", "k2"]) as dart:
+            payload = await dart.search_disclosures(bgn_de="20261204", end_de="20261204")
+            assert payload["list"] == [] and payload["total_page"] == 0
+            assert await dart.fetch_document("20261204000001") == []
+        assert _keys(httpx_mock) == ["k1", "k2", "k1", "k2"]
+
+    async def test_cursor_carries_across_calls_and_endpoints(self, httpx_mock):
+        httpx_mock.add_response(json=_ok([]))
+        httpx_mock.add_response(content=_status_xml("013", "없음"))
+        httpx_mock.add_response(json=_ok([]))
+        httpx_mock.add_response(json=_ok([]))
+        async with DartScraper(["k1", "k2", "k3"]) as dart:
+            await dart.search_disclosures(bgn_de="20261204", end_de="20261204")
+            await dart.fetch_document("20261204000001")
+            await dart.search_disclosures(bgn_de="20261204", end_de="20261204")
+            await dart.search_disclosures(bgn_de="20261204", end_de="20261204")
+        assert _keys(httpx_mock) == ["k1", "k2", "k3", "k1"]
+
+    async def test_request_params(self, httpx_mock):
+        httpx_mock.add_response(json=_ok([]))
+        httpx_mock.add_response(json=_ok([]))
+        httpx_mock.add_response(content=_status_xml("013", "없음"))
+        async with DartScraper("k") as dart:
+            await dart.search_disclosures(bgn_de="20261201", end_de="20261204")
+            await dart.search_disclosures(
+                bgn_de="20261201", end_de="20261204", corp_cls="K", page_no=3, page_count=10,
+                corp_code="00126380",
+            )
+            await dart.fetch_document("20261204000001")
+        plain, narrowed, document = (dict(r.url.params) for r in httpx_mock.get_requests())
+        assert plain == {
+            "crtfc_key": "k", "bgn_de": "20261201", "end_de": "20261204",
+            "page_no": "1", "page_count": "100",
+        }
+        assert narrowed == {
+            "crtfc_key": "k", "bgn_de": "20261201", "end_de": "20261204",
+            "page_no": "3", "page_count": "10", "corp_cls": "K", "corp_code": "00126380",
+        }
+        assert document == {"crtfc_key": "k", "rcept_no": "20261204000001"}
 
 
 class TestQuarterRangesEdges:
