@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **공시 원문 텍스트를 약 9배 빨리 뽑는다.** `fetch_document`·`read_disclosure`·MCP 원문 조회가 BeautifulSoup
+  트리를 만들지 않고 lxml 파서가 주는 글만 모은다(5.7MB 문서 약 2.1초 → 0.23초). `text` 는 예전과 한 글자도
+  같다(예전 구현과 견주는 테스트로 고정). `krx-news` 를 띄울 때 bs4 를 불러오지 않아 시작이 약 35ms 빨라졌다.
+
 ## [0.7.0] - 2026-12-07
 
 ### Added

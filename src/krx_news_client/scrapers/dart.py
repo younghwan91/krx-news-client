@@ -5,7 +5,6 @@ import calendar
 import io
 import logging
 import re
-import warnings
 import zipfile
 import zlib
 from collections.abc import Callable, Mapping, Sequence
@@ -13,7 +12,6 @@ from datetime import date, datetime, timedelta
 from typing import IO, Any, NamedTuple, TypeVar
 
 import httpx
-from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 from lxml import etree
 
 from krx_news_client.models.schemas import (
@@ -117,6 +115,47 @@ def quarter_ranges(start: str, end: str) -> list[tuple[str, str]]:
     return ranges
 
 
+#: 이 태그 안의 글은 본문에 넣지 않는다. ``style``·``script``·``head`` 는 표시되는 글이 아니고,
+#: 나머지는 예전 구현(BeautifulSoup ``get_text``)이 빼던 것이라 그대로 뺀다.
+_NO_TEXT_TAGS = frozenset({"style", "script", "head", "template", "rt", "rp"})
+_SPACES_RE = re.compile(r"[ \t\u00a0]+")
+
+
+class _TextCollector:
+    """lxml 파서 target. 트리를 만들지 않고 숨기는 태그 밖의 글만 모은다.
+
+    태그·주석·처리 명령이 나올 때마다 줄을 끊는다(``앞<!-- -->뒤`` 는 두 줄). 한 조각이
+    ``data`` 여러 번에 나뉘어 올 수 있어(``A&amp;B``) 글 사이가 아니라 이벤트마다 끊는다.
+    """
+
+    def __init__(self) -> None:
+        self._parts: list[str] = []
+        self._hidden = 0  # 열려 있는 ``_NO_TEXT_TAGS`` 수
+
+    def _cut(self, *_: object) -> None:
+        self._parts.append("\n")
+
+    def start(self, tag: str, attrib: object) -> None:
+        self._cut()
+        if tag in _NO_TEXT_TAGS:
+            self._hidden += 1
+
+    def end(self, tag: str) -> None:
+        """닫는 태그. 파서는 닫지 않은 태그에도 짝을 맞춰 부른다."""
+        self._cut()
+        if tag in _NO_TEXT_TAGS:
+            self._hidden -= 1
+
+    def data(self, data: str) -> None:
+        if not self._hidden:
+            self._parts.append(data)
+
+    comment = pi = doctype = _cut
+
+    def close(self) -> str:
+        return "".join(self._parts)
+
+
 def _html_to_text(markup: str) -> str:
     """공시 원문 마크업에서 태그를 걷어낸 텍스트를 만든다.
 
@@ -130,14 +169,11 @@ def _html_to_text(markup: str) -> str:
         줄바꿈으로 이은 본문 텍스트.
     """
     # 원문은 XML(dart4.xsd)이지만 태그를 걷어낸 텍스트만 필요해 HTML 파서로 읽는다(깨진
-    # 마크업에 관대하다). bs4 가 매번 XMLParsedAsHTMLWarning 을 찍지 않게 이 경고만 끈다.
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", XMLParsedAsHTMLWarning)
-        soup = BeautifulSoup(markup, "lxml")
-    for tag in soup(["style", "script", "head"]):
-        tag.decompose()
-    text = soup.get_text("\n")
-    lines = (re.sub(r"[ \t\u00a0]+", " ", line).strip() for line in text.splitlines())
+    # 마크업에 관대하다). 사업보고서는 수 MB 라 트리(BeautifulSoup 는 1MB 에 1초 남짓)를 만들지
+    # 않고 파서가 주는 글만 받는다. 맨 앞 BOM 하나는 뗀다(예전 구현과 같다).
+    parser = etree.HTMLParser(target=_TextCollector(), recover=True)
+    parser.feed(markup.removeprefix("\ufeff"))
+    lines = (line.strip() for line in _SPACES_RE.sub(" ", parser.close()).splitlines())
     return "\n".join(line for line in lines if line)
 
 
