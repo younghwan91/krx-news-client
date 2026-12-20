@@ -83,6 +83,8 @@ claude mcp add krx-news -e DART_API_KEY=발급받은키 -- uvx --from 'krx-news-
 
 `recent_disclosures`·`read_disclosure` 도구와 `disclosure_briefing` 프롬프트를 제공하며, 약관상 AI 활용이 금지된 뉴스 소스는 넣지 않았습니다. Claude Desktop·Cursor·VS Code JSON 설정은 [가이드](docs/guide.md#ai-에이전트mcp-설정)를 참고하세요.
 
+재무제표 쪽은 [fin-checkup](https://github.com/younghwan91/fin-checkup) 이 맡습니다 — DART 키 없이 재무비율 17개를 계산식과 함께 읽는 MCP 서버입니다.
+
 ## 무엇을 하나
 
 | 소스 | 데이터 | 수집 방식 | 키 |
