@@ -18,6 +18,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import TextIO
 
+from krx_news_client._version import package_version
 from krx_news_client.models.schemas import KST
 from krx_news_client.scrapers.dart import (
     DEFAULT_KEY_ENV,
@@ -60,17 +61,6 @@ def key_setup_hint(names: Sequence[str], *, platform: str | None = None) -> str:
         )
     now = "; ".join(f"export {n}=발급받은값" for n in names)
     return f"{now}\n계속 쓰려면 같은 줄을 ~/.zshrc 나 ~/.bashrc 에 넣으세요."
-
-
-def _version() -> str:
-    """패키지 버전(``cli._version``). cli 가 이 모듈을 import 하므로 lazy import 한다.
-
-    Returns:
-        설치된 버전, 소스 트리에서 돌리면 ``"0+unknown"``.
-    """
-    from krx_news_client.cli import _version as cli_version
-
-    return cli_version()
 
 
 def _pad(text: str, width: int) -> str:
@@ -252,7 +242,7 @@ async def run_doctor(
     platform = platform or sys.platform
     report = _Report(out)
     print(
-        f"krx-news doctor -- krx-news-client {_version()}, Python "
+        f"krx-news doctor -- krx-news-client {package_version()}, Python "
         f"{platform_module.python_version()}, {platform}",
         file=out,
     )

@@ -28,6 +28,8 @@ from typing import Any, TextIO
 
 import httpx
 
+# ``cli._version`` 이라는 이름으로도 계속 import 할 수 있게 둔다.
+from krx_news_client._version import package_version as _version
 from krx_news_client.dedup import Deduplicator
 from krx_news_client.doctor import DART_SIGNUP, key_setup_hint, run_doctor
 from krx_news_client.models.payloads import DISCLOSURE_ROW_FIELDS
@@ -78,23 +80,6 @@ def _dart_key_help() -> str:
         f"{key_setup_hint([DART_API_KEY_ENV])}\n"
         "넣은 뒤 `krx-news doctor` 로 확인하세요."
     )
-
-
-def _version() -> str:
-    """설치된 ``krx-news-client`` 패키지 버전.
-
-    ``doctor``·MCP 서버도 이 함수를 lazy import 해서 쓴다.
-
-    Returns:
-        패키지 메타데이터의 버전 문자열. 설치하지 않고 소스 트리에서
-        바로 돌리면 ``"0+unknown"``.
-    """
-    from importlib.metadata import PackageNotFoundError, version
-
-    try:
-        return version("krx-news-client")
-    except PackageNotFoundError:  # 소스 트리에서 바로 돌릴 때
-        return "0+unknown"
 
 
 class _Style:
