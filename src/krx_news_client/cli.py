@@ -325,7 +325,7 @@ async def _codes(values: Sequence[str]) -> list[str]:
     """
     if not values:
         return []
-    dart = DartScraper.from_env() if os.environ.get(DART_API_KEY_ENV) else None
+    dart = DartScraper.from_env() if Settings.from_env().has_dart_key else None
     try:
         return await ticker_codes(values, dart)
     finally:
@@ -347,11 +347,13 @@ async def _cmd_news(args: argparse.Namespace, out: TextIO) -> int:
         프로세스 종료 코드. 조건에 맞는 기사가 없어도 0.
 
     Raises:
-        ValueError: 종목코드·회사명이 잘못됐을 때.
+        ValueError: 종목코드·회사명이 잘못됐거나 ``--limit`` 이 1 미만일 때.
         YonhapFeedError: 응답이 RSS 모양이 아닐 때. 한 번 부르고 끝나는
             명령이라 ``strict=True`` 로 불러 장애를 "기사 없음"으로 숨기지 않는다.
         httpx.HTTPError: 재시도 뒤에도 피드 요청이 실패했을 때.
     """
+    if args.limit is not None and args.limit < 1:
+        raise ValueError(f"--limit must be positive, got {args.limit}")
     codes = set(await _codes(args.ticker))
     async with YonhapScraper() as yna:
         # 한 번 부르고 끝나는 명령이다 -- 피드 장애를 "기사 없음"(종료 0)으로 보이지 않는다.
@@ -631,8 +633,8 @@ async def _cmd_watch(args: argparse.Namespace, out: TextIO) -> int:
         out: 출력 스트림. 줄마다 flush 한다.
 
     Returns:
-        프로세스 종료 코드. ``--once`` 로 한 바퀴만 돌면 0. 그 밖에는
-        중단(``KeyboardInterrupt``)될 때까지 돌아오지 않는다.
+        프로세스 종료 코드. ``--once`` 로 한 바퀴만 돌면 0, 켜 둔 소스가 모두
+        실패했으면 1. 그 밖에는 중단(``KeyboardInterrupt``)될 때까지 돌아오지 않는다.
 
     Raises:
         SystemExit: ``--interval`` 이 ``MIN_WATCH_INTERVAL`` 보다, 또는
@@ -651,7 +653,7 @@ async def _cmd_watch(args: argparse.Namespace, out: TextIO) -> int:
     codes = set(await _codes(args.ticker))
     style = _Style(out)
     dart = None
-    if os.environ.get(DART_API_KEY_ENV):
+    if Settings.from_env().has_dart_key:
         dart = DartScraper.from_env()
     seen: Deduplicator[NewsArticle | Disclosure] = Deduplicator()
     target = ", ".join(sorted(codes)) or "전 종목"
@@ -708,7 +710,9 @@ async def _cmd_watch(args: argparse.Namespace, out: TextIO) -> int:
                         line = _article_line(x, style)
                     print(line, file=out, flush=True)
                 if args.once:
-                    return 0
+                    # 켜 둔 소스가 모두 실패했으면 cron 이 "새 것 없음"과 구분할 수 있게 1.
+                    nothing_worked = len(failed) == len(feeds) and (dart is None or bool(errors))
+                    return 1 if nothing_worked else 0
                 await asyncio.sleep(args.interval)
         finally:
             if dart is not None:
@@ -865,6 +869,25 @@ def _tolerate_unencodable(stream: TextIO) -> None:
             pass
 
 
+def _discard_stdout(stream: TextIO) -> None:
+    """쓸 수 없게 된 stdout 을 ``os.devnull`` 로 돌린다.
+
+    그대로 두면 파이썬이 끝날 때 남은 버퍼를 다시 쓰다 "Exception ignored ..." 를 찍고 120 으로
+    끝난다(https://docs.python.org/3/library/signal.html#note-on-sigpipe).
+
+    Args:
+        stream: 명령이 쓰던 스트림. ``sys.stdout`` 이 아니면 그대로 둔다.
+    """
+    if stream is not sys.stdout:
+        return
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, stream.fileno())
+        os.close(devnull)
+    except (OSError, ValueError):  # fileno 가 없는 스트림(테스트 캡처 등)
+        pass
+
+
 def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
     """``krx-news``·``krx-news-client`` 콘솔 스크립트의 진입점.
 
@@ -880,7 +903,7 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
 
     Returns:
         프로세스 종료 코드. 0 성공, 1 외부 서비스 실패(DART·네이버·연합뉴스·
-        HTTP), 2 잘못된 인자·키 없음(``ValueError``), 130 Ctrl+C.
+        HTTP)나 출력 실패(``--csv`` 경로·디스크), 2 잘못된 인자·키 없음(``ValueError``), 130 Ctrl+C.
 
     Raises:
         SystemExit: argparse 가 끝낼 때(``--help``·``--version``·잘못된 옵션),
@@ -901,9 +924,18 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
     if args.command == "mcp":
         return _cmd_mcp(args, out)
     try:
-        return asyncio.run(_COMMANDS[args.command](args, out))
+        code = asyncio.run(_COMMANDS[args.command](args, out))
+        out.flush()  # 버퍼에 남은 글의 쓰기 오류도 여기서 잡는다
+        return code
     except KeyboardInterrupt:
         return 130
+    except BrokenPipeError:  # `krx-news | head` 처럼 읽는 쪽이 먼저 닫았다. 오류가 아니다
+        _discard_stdout(out)
+        return 0
+    except OSError as e:  # --csv 경로가 없거나 디스크가 찼다
+        _discard_stdout(out)
+        print(f"krx-news: {e}", file=sys.stderr)
+        return 1
     except (
         DartAPIError, DartQuotaExceededError, NaverAPIError, YonhapFeedError, httpx.HTTPError
     ) as e:

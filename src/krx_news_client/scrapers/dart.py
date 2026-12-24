@@ -648,7 +648,7 @@ class DartScraper(BaseScraper):
             종목코드가 있는 회사의 ``Company`` 목록.
 
         Raises:
-            DartAPIError: 데이터 없음(013) 또는 그 밖의 오류 상태.
+            DartAPIError: 데이터 없음(013) 또는 그 밖의 오류 상태, 또는 목록에 상장사가 없다.
             DartQuotaExceededError: 키가 없거나 모든 키가 일한도(020)를 소진했다.
             httpx.HTTPStatusError: HTTP 오류(재시도 후).
             httpx.RequestError: 연결·타임아웃 오류(재시도 후).
@@ -659,7 +659,10 @@ class DartScraper(BaseScraper):
         if content is None:
             raise DartAPIError("DART corpCode error: 013 no data")
         # 수십 MB XML 파싱(0.5~1.5초)이 이벤트 루프를 막지 않게 스레드에서 돈다.
-        return await asyncio.to_thread(parse_corp_code_xml, content)
+        companies = await asyncio.to_thread(parse_corp_code_xml, content)
+        if not companies:  # 빈 목록이 하루 캐시되면 모든 종목이 "없는 종목"이 된다
+            raise DartAPIError("DART corpCode list has no listed companies")
+        return companies
 
     async def _get_rotating_keys(
         self,

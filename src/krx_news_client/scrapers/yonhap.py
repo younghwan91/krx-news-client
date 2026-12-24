@@ -109,12 +109,15 @@ class YonhapScraper(BaseScraper):
             id 중복을 뺀 기사들, ``published_at`` 내림차순.
 
         Raises:
-            ValueError: ``FEEDS`` 에 없는 피드 이름이 있다(요청 전에 막는다).
+            ValueError: ``feeds`` 가 비었거나 ``FEEDS`` 에 없는 피드 이름이 있다(요청 전에
+                막는다).
             YonhapFeedError: ``strict=True`` 이고 응답이 RSS 2.0 모양이 아니다.
             httpx.HTTPStatusError: ``strict=True`` 이고 HTTP 오류가 났다.
             httpx.RequestError: ``strict=True`` 이고 재시도 뒤에도 네트워크 오류가 났다.
         """
         names = list(feeds)
+        if not names:  # 요청 없이 빈 목록을 돌려주면 "기사 없음"으로 읽힌다
+            raise ValueError(f"feeds is empty; choose from {sorted(FEEDS)}")
         unknown = [name for name in names if name not in FEEDS]
         if unknown:
             raise ValueError(f"unknown Yonhap feed(s) {unknown}; choose from {sorted(FEEDS)}")
@@ -165,7 +168,9 @@ class YonhapScraper(BaseScraper):
             ``<item>`` 순서대로의 기사들.
 
         Raises:
-            YonhapFeedError: XML 문법 오류이거나 루트가 ``rss/channel`` 이 아니다.
+            YonhapFeedError: XML 문법 오류이거나 루트가 ``rss/channel`` 이 아니다. 또는
+                ``<item>`` 이 있는데 하나도 읽지 못했다(형식 변경을 "기사 없음"으로 넘기지
+                않는다).
         """
         try:
             root = etree.fromstring(xml, parser=_XML_PARSER)
@@ -174,11 +179,13 @@ class YonhapScraper(BaseScraper):
         channel = root.find("channel") if root.tag == "rss" else None
         if channel is None:
             raise YonhapFeedError(f"unexpected Yonhap RSS root <{root.tag}>")
-        return [
-            article
-            for item in channel.iterfind("item")
-            if (article := self._parse_item(item, category)) is not None
-        ]
+        items = channel.findall("item")
+        articles = [a for item in items if (a := self._parse_item(item, category)) is not None]
+        if items and not articles:
+            raise YonhapFeedError(
+                f"none of the {len(items)} Yonhap RSS items has a readable title, link and pubDate"
+            )
+        return articles
 
     def _parse_item(self, item: etree._Element, category: NewsCategory) -> NewsArticle | None:
         """RSS ``<item>`` 하나를 ``NewsArticle`` 로.

@@ -104,17 +104,20 @@ def get_news(
         tickers: 이 종목코드가 제목·요약에 ``회사명[005930]`` 으로 적힌 기사만. 문자열
             하나(``"005930"``)도, ``A`` 접두(``"A101000"``)도 받는다. 회사명은 받지 않는다
             (``find_company`` 로 코드를 찾아 넣는다).
-        limit: 최대 건수. None 이면 피드에 있는 만큼(보통 수십 건).
+        limit: 최대 건수(1 이상). None 이면 피드에 있는 만큼(보통 수십 건).
 
     Returns:
         기사 목록, ``published_at`` 내림차순.
 
     Raises:
-        ValueError: 모르는 피드 이름, 또는 ``tickers`` 에 6자리 종목코드가 아닌 값이 있다.
+        ValueError: 모르는 피드 이름·빈 피드 목록, 1 미만의 ``limit``, 또는 ``tickers`` 에
+            6자리 종목코드가 아닌 값이 있다.
         YonhapFeedError: 응답이 RSS 2.0 모양이 아니다.
         httpx.HTTPStatusError: HTTP 오류가 났다.
         httpx.RequestError: 재시도 뒤에도 네트워크 오류가 났다.
     """
+    if limit is not None and limit < 1:  # 음수 슬라이스는 오래된 기사부터 조용히 버린다
+        raise ValueError(f"limit must be positive, got {limit}")
     names = [feeds] if isinstance(feeds, str) else list(feeds)
     wanted = {_news_code(t) for t in ticker_list(tickers)}  # 요청 전에 오타를 잡는다
 

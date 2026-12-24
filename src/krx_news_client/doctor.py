@@ -28,7 +28,7 @@ from krx_news_client.scrapers.dart import (
 )
 from krx_news_client.scrapers.naver import NaverAPIError, NaverNewsScraper
 from krx_news_client.scrapers.yonhap import YonhapScraper
-from krx_news_client.settings import DART_API_KEY_ENV, NAVER_KEY_ENV, Settings
+from krx_news_client.settings import DART_API_KEY_ENV, NAVER_KEY_ENV
 
 DART_SIGNUP = "https://opendart.fss.or.kr/ (회원가입 → 인증키 신청, 무료)"
 NAVER_SIGNUP = 'https://developers.naver.com/apps/#/register ("검색" API 선택, 무료)'
@@ -177,7 +177,7 @@ async def _check_dart(report: _Report, env: Mapping[str, str], platform: str) ->
 async def _check_naver(report: _Report, env: Mapping[str, str], platform: str) -> None:
     """네이버 검색 키로 "증시" 검색 한 건을 요청해 본다.
 
-    ID·Secret 중 하나라도 비면 ``SKIP`` 과 발급·설정 안내, 네이버 거절·연결
+    ID·Secret 이 둘 다 비면 ``SKIP`` 과 발급·설정 안내, 하나만 비거나 네이버 거절·연결
     실패는 ``FAIL`` 로 남긴다. 예외는 밖으로 내보내지 않는다.
 
     Args:
@@ -186,7 +186,12 @@ async def _check_naver(report: _Report, env: Mapping[str, str], platform: str) -
         platform: 설정 안내를 고를 OS 이름(``key_setup_hint`` 참고).
     """
     names = list(NAVER_KEY_ENV)
-    if not Settings.from_env(env).has_naver_keys:
+    missing = [n for n in names if not str(env.get(n) or "").strip()]
+    if len(missing) == 1:  # 켜려던 것이다 -- "설정 안 됨"으로 넘기면 어느 값이 빠졌는지 모른다
+        report.line(FAIL, "네이버 검색 키", f"{missing[0]} 가 비어 있습니다 (ID·Secret 둘 다 필요)",
+                    key_setup_hint(missing, platform=platform))
+        return
+    if missing:
         report.line(
             SKIP, "네이버 검색 키", "설정 안 됨 (krx-news search·search_news 에 필요)",
             f"발급: {NAVER_SIGNUP}\n" + key_setup_hint(names, platform=platform),
