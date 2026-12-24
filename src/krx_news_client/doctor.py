@@ -230,7 +230,7 @@ def _check_extras(report: _Report) -> None:
             report.line(OK, module, f"설치됨 ({purpose})")
         else:
             report.line(SKIP, module, f"설치 안 됨 (선택: {purpose})",
-                        f"pip install 'krx-news-client[{extra}]'")
+                        f'pip install "krx-news-client[{extra}]"')
 
 
 async def run_doctor(

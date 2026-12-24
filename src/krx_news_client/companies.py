@@ -78,9 +78,15 @@ def check_ticker(value: str) -> str:
         자른 값.
 
     Raises:
-        ValueError: 비었거나, 숫자만인데 종목코드 꼴이 아니다.
+        ValueError: 비었거나, 숫자만인데 종목코드 꼴이 아니거나, 쉼표로 이은 코드 여럿이다.
     """
     text = str(value or "").strip()
+    parts = text.split(",")
+    if len(parts) > 1 and all(looks_like_code(p.strip()) for p in parts):
+        raise ValueError(
+            f"{value!r} holds several codes; pass each one separately "
+            f"(on the command line: -t {' '.join(p.strip() for p in parts)})"
+        )
     if looks_like_code(text):
         return normalize_stock_code(text).upper()  # 연합뉴스는 [0193K0] 처럼 대문자로 적는다
     if not text or text.isdigit():

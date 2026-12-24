@@ -45,6 +45,13 @@ MAX_DOCUMENT_BYTES = 50 * 1024 * 1024
 
 #: DART 응답 status. 일한도 소진 시 이 값이 온다.
 QUOTA_EXHAUSTED_STATUS = "020"
+
+#: DART 의 짧은 메시지만으로는 다음에 할 일을 알기 어려운 상태에 덧붙이는 말.
+_STATUS_HINTS = {
+    "010": " -- check DART_API_KEY (`krx-news doctor` tests it)",
+    "014": " -- a filing just received may not have its text yet; retry later or open it on "
+    "dart.fss.or.kr",
+}
 _OK = "000"
 _NO_DATA = "013"
 
@@ -708,7 +715,8 @@ class DartScraper(BaseScraper):
                 return result
             last_message = f"{result.status} {result.message}"
             if result.status != QUOTA_EXHAUSTED_STATUS:
-                raise DartAPIError(f"DART {what} error: {last_message}")
+                hint = _STATUS_HINTS.get(result.status or "", "")
+                raise DartAPIError(f"DART {what} error: {last_message}{hint}")
             self._exhausted.add(key)
         raise DartQuotaExceededError(
             f"all {len(self.api_keys)} configured DART key(s) exhausted daily quota: {last_message}"

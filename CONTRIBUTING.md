@@ -14,7 +14,8 @@ Python 3.11 이상과 [uv](https://docs.astral.sh/uv/) 를 권장합니다.
 ```bash
 git clone https://github.com/younghwan91/krx-news-client.git
 cd krx-news-client
-uv run --extra dev pytest tests/ -q     # 첫 실행 때 .venv 를 만들고 의존성을 설치합니다
+# 첫 실행 때 .venv 를 만들고 의존성을 설치합니다
+uv run --extra dev pytest tests/ -q
 ```
 
 uv 없이는 `python -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]"` 후 `pytest tests/ -q` 를 돌립니다.
@@ -22,9 +23,12 @@ uv 없이는 `python -m venv .venv && . .venv/bin/activate && pip install -e ".[
 ## 테스트와 린트
 
 ```bash
-uv run --extra dev pytest tests/ -q        # 1초 안팎
-uv run --extra dev ruff check src tests    # CI 는 버전을 고정하지 않은 최신 ruff 를 씁니다
-uv run --extra dev --with mypy mypy        # 설정은 pyproject.toml [tool.mypy]
+# 1초 안팎
+uv run --extra dev pytest tests/ -q
+# CI 는 버전을 고정하지 않은 최신 ruff 를 씁니다
+uv run --extra dev ruff check src tests
+# 설정은 pyproject.toml [tool.mypy]
+uv run --extra dev --with mypy mypy
 ```
 
 커밋 전에 같은 검사를 자동으로 돌리려면 `uvx pre-commit install` 을 한 번 실행합니다(`.pre-commit-config.yaml`).

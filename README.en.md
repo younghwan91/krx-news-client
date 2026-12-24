@@ -29,8 +29,10 @@ Find filings by company name and read the filing text, plus a keyless news feed 
 
 ## Quick Start
 
+Needs Python 3.11 or later.
+
 ```bash
-pip install krx-news-client   # Python 3.11+
+pip install krx-news-client
 ```
 
 ```python
@@ -53,20 +55,20 @@ DART filings and full text (`get_disclosures`, `read_disclosure`, `find_company`
 ```python
 from krx_news_client import get_disclosures, to_dataframe
 
-df = to_dataframe(get_disclosures(["삼성전자"], days=365))   # pip install 'krx-news-client[pandas]', keeps KST tz
+df = to_dataframe(get_disclosures(["삼성전자"], days=365))   # pip install "krx-news-client[pandas]", keeps KST tz
 ```
 
 For polling loops or backfills, use the async classes (`DartScraper`, `YonhapScraper`, `NaverNewsScraper`); see the [Examples Gallery](docs/guide.en.md#examples-gallery).
 
 ## In Your Terminal
 
-One line, nothing to install. With no key at all you get the latest Yonhap Market+ articles.
+One line, nothing to install. The first command shows the latest Yonhap Market+ articles with no key at all; the second prints one line per new article or filing for your watch list.
 
 <img alt="Real terminal output of krx-news watch and krx-news dart: Yonhap articles and DART filings for a watched stock, and a list of buyback filings" src="docs/images/cli-demo.png" width="100%">
 
 ```bash
-uvx krx-news-client                         # latest Yonhap Market+ articles (no key)
-uvx krx-news-client watch -t 005930 000660  # one line per new article or filing for your watch list
+uvx krx-news-client
+uvx krx-news-client watch -t 005930 000660
 ```
 
 After `pip install krx-news-client` (0.6.0+), run `krx-news` directly. Commands include `krx-news dart -k 자기주식` (filter filings), `krx-news doc 20261126000830` (filing text), `krx-news search 삼성전자` (news search), and `krx-news doctor` (check keys and network); `--since`, `--csv`, and `--json` options are in the [Guide](docs/guide.en.md#terminal-cli).
@@ -78,7 +80,7 @@ After `pip install krx-news-client` (0.6.0+), run `krx-news` directly. Commands 
 A built-in read-only MCP server lets agents such as Claude or Cursor find DART filings and **read the filing text itself**.
 
 ```bash
-claude mcp add krx-news -e DART_API_KEY=your-key -- uvx --from 'krx-news-client[mcp]' krx-news-client-mcp
+claude mcp add krx-news -e DART_API_KEY=your-key -- uvx --from "krx-news-client[mcp]" krx-news-client-mcp
 ```
 
 Provides `recent_disclosures`, `read_disclosure`, and prompt `disclosure_briefing` (news sources are excluded because their terms forbid AI use). For Claude Desktop, Cursor, and VS Code JSON configs, see the [Guide](docs/guide.en.md#ai-agents-mcp-setup).

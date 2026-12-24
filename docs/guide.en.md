@@ -39,7 +39,7 @@ read_disclosure("20261029800391", max_chars=4000)                 # filing text
 search_news("삼성전자", tickers=["005930"], limit=50)              # NAVER_CLIENT_ID and SECRET
 find_company("현대자동차")                                         # Company(corp_code, name, stock_code, ...)
 
-df = to_dataframe(get_disclosures(["삼성전자"], days=365))          # pip install 'krx-news-client[pandas]'
+df = to_dataframe(get_disclosures(["삼성전자"], days=365))          # pip install "krx-news-client[pandas]"
 df.to_csv("samsung.csv", encoding="utf-8-sig")                     # BOM so Excel reads Korean correctly
 
 import pandas as pd  # reading back: without dtype, 005930 becomes 5930
@@ -170,7 +170,7 @@ After `pip install krx-news-client` (0.6.0 or later), run `krx-news` directly in
 In Claude Code, register the server with one command:
 
 ```bash
-claude mcp add krx-news -e DART_API_KEY=your-key -- uvx --from 'krx-news-client[mcp]' krx-news-client-mcp
+claude mcp add krx-news -e DART_API_KEY=your-key -- uvx --from "krx-news-client[mcp]" krx-news-client-mcp
 ```
 
 <!-- mcp-configs:start -->
@@ -439,10 +439,14 @@ To run from source (with [uv](https://docs.astral.sh/uv/)):
 
 ```bash
 git clone https://github.com/younghwan91/krx-news-client.git && cd krx-news-client
-uv run --extra dev pytest tests/ -q          # tests (mocked, no network)
-uv run --extra dev ruff check src tests      # lint
-uv run krx-news doctor                       # key and network check
-uv run krx-news dart -t 삼성전자 -d 30        # a real DART call (needs DART_API_KEY)
+# tests (mocked, no network)
+uv run --extra dev pytest tests/ -q
+# lint
+uv run --extra dev ruff check src tests
+# key and network check
+uv run krx-news doctor
+# a real DART call (needs DART_API_KEY)
+uv run krx-news dart -t 삼성전자 -d 30
 ```
 
 Module call flows and the external API specs are in [ARCHITECTURE.md](../ARCHITECTURE.md) (Korean). Contribution rules are in [CONTRIBUTING.md](../CONTRIBUTING.md).

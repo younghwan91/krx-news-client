@@ -280,7 +280,11 @@ async def disclosure_text(
     text = "\n\n".join(f"## {doc.filename}\n\n{doc.text}" for doc in documents)
     if len(text) > max_chars:
         omitted = len(text) - max_chars
-        text = f"{text[:max_chars]}\n\n[... {omitted:,}자 생략 -- max_chars 를 늘려 더 읽기]"
+        url = f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={rcept_no}"
+        text = (
+            f"{text[:max_chars]}\n\n"
+            f"[... {omitted:,}자 생략 -- max_chars 를 늘리거나 {url} 에서 더 읽기]"
+        )
     return text
 
 

@@ -495,7 +495,7 @@ class TestDisclosureTextAndRow:
         assert full == "## a.xml\n\n" + "본문" * 5
         assert await disclosure_text(dart, "20261204000001", max_chars=len(full)) == full
         cut = await disclosure_text(dart, "20261204000001", max_chars=len(full) - 1)
-        assert cut == f"{full[:-1]}\n\n[... 1자 생략 -- max_chars 를 늘려 더 읽기]"
+        assert cut.startswith(f"{full[:-1]}\n\n[... 1자 생략 -- max_chars 를 늘리거나 https://dart")
 
     async def test_joins_every_file(self):
         docs = [

@@ -39,7 +39,7 @@ read_disclosure("20261029800391", max_chars=4000)                 # 원문 텍�
 search_news("삼성전자", tickers=["005930"], limit=50)              # NAVER_CLIENT_ID·SECRET
 find_company("현대자동차")                                         # Company(corp_code, name, stock_code, ...)
 
-df = to_dataframe(get_disclosures(["삼성전자"], days=365))          # pip install 'krx-news-client[pandas]'
+df = to_dataframe(get_disclosures(["삼성전자"], days=365))          # pip install "krx-news-client[pandas]"
 df.to_csv("삼성전자.csv", encoding="utf-8-sig")                     # 엑셀에서 한글이 깨지지 않게 BOM
 
 import pandas as pd  # 다시 읽을 때 dtype 이 없으면 005930 이 5930 이 된다
@@ -170,7 +170,7 @@ async with TossScraper() as scraper:
 Claude Code에서는 한 줄로 등록합니다.
 
 ```bash
-claude mcp add krx-news -e DART_API_KEY=발급받은키 -- uvx --from 'krx-news-client[mcp]' krx-news-client-mcp
+claude mcp add krx-news -e DART_API_KEY=발급받은키 -- uvx --from "krx-news-client[mcp]" krx-news-client-mcp
 ```
 
 <!-- mcp-configs:start -->
@@ -439,10 +439,14 @@ scripts/          문서 그림 생성 (배포 패키지에는 들어가지 않�
 
 ```bash
 git clone https://github.com/younghwan91/krx-news-client.git && cd krx-news-client
-uv run --extra dev pytest tests/ -q          # 테스트 (네트워크 없이 목 응답)
-uv run --extra dev ruff check src tests      # 린트
-uv run krx-news doctor                       # 키·네트워크 점검
-uv run krx-news dart -t 삼성전자 -d 30        # 실제 DART 호출 (DART_API_KEY 필요)
+# 테스트 (네트워크 없이 목 응답)
+uv run --extra dev pytest tests/ -q
+# 린트
+uv run --extra dev ruff check src tests
+# 키·네트워크 점검
+uv run krx-news doctor
+# 실제 DART 호출 (DART_API_KEY 필요)
+uv run krx-news dart -t 삼성전자 -d 30
 ```
 
 모듈 사이 호출 흐름과 외부 API 명세는 [ARCHITECTURE.md](../ARCHITECTURE.md)에 있습니다. 기여 규칙은 [CONTRIBUTING.md](../CONTRIBUTING.md)를 보세요.

@@ -2,7 +2,7 @@
 
 ::
 
-    uvx --from 'krx-news-client[mcp]' krx-news-client-mcp
+    uvx --from "krx-news-client[mcp]" krx-news-client-mcp
 
 **왜 뉴스 도구가 없나.** 연합뉴스 RSS 는 "AI 학습 및 활용 금지", 네이버 검색 API 약관은
 결과를 AI 입력으로 쓰는 것을 금한다(README "뉴스 소스와 이용 조건", 2026-11-26 확인).
@@ -17,9 +17,10 @@ from __future__ import annotations
 
 import argparse
 import functools
+import json
 import sys
 from collections.abc import Awaitable, Callable, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 import httpx
 
@@ -49,6 +50,11 @@ _INSTRUCTIONS = f"""\
 답할 때 공시 URL(dart.fss.or.kr)을 출처로 함께 보여 주세요. 투자 권유는 하지 마세요.
 """
 
+#: 도구 하나가 한 번에 돌려주는 상한. 결과는 그대로 모델의 컨텍스트에 들어간다.
+#: 라이브러리와 CLI 에는 적용하지 않는다.
+MAX_ROWS = 200
+MAX_TEXT_CHARS = 100_000
+
 _MISSING_KEY = (
     f"{DART_API_KEY_ENV} is not set. Get a free key at https://opendart.fss.or.kr/ and add it "
     "to this server's env in your MCP client config."
@@ -77,13 +83,44 @@ def build_server(
     try:
         from mcp.server.mcpserver import MCPServer
         from mcp.server.mcpserver.exceptions import ToolError
-        from mcp.types import ToolAnnotations
+        from mcp.types import CallToolResult, TextContent, ToolAnnotations
     except ImportError as e:  # pragma: no cover - 설치 안내
         raise SystemExit(
-            "krx-news-client-mcp needs the mcp extra: pip install 'krx-news-client[mcp]'"
+            'krx-news-client-mcp needs the mcp extra: pip install "krx-news-client[mcp]"'
         ) from e
 
-    server = MCPServer(
+    class StrictServer(MCPServer):
+        """모르는 인자를 거절하는 서버. SDK 는 조용히 버린다.
+
+        ``ticker`` 를 ``tickers`` 로 잘못 적은 호출이 전체 시장 결과를 정상 응답으로 받으면,
+        모델은 엉뚱한 회사의 공시를 그 종목의 것으로 답한다.
+        """
+
+        async def call_tool(self, name: str, arguments: dict[str, Any], *args: Any, **kwargs: Any):
+            """인자 이름을 도구 스키마와 견준 뒤 부른다.
+
+            Args:
+                name: 도구 이름.
+                arguments: 클라이언트가 보낸 인자.
+                *args: SDK 가 넘기는 나머지 위치 인자(문맥).
+                **kwargs: SDK 가 넘기는 나머지 키워드 인자.
+
+            Returns:
+                도구 결과.
+
+            Raises:
+                ToolError: 스키마에 없는 인자가 있다.
+            """
+            for tool in await self.list_tools():
+                known = tool.input_schema.get("properties", {})
+                unknown = sorted(set(arguments) - set(known))
+                if tool.name == name and unknown:
+                    raise ToolError(
+                        f"unknown argument(s) {', '.join(unknown)}; {name} takes {', '.join(known)}"
+                    )
+            return await super().call_tool(name, arguments, *args, **kwargs)
+
+    server = StrictServer(
         name="krx-news-client",
         title="DART 전자공시 (Korean stock filings)",
         instructions=_INSTRUCTIONS,
@@ -149,8 +186,6 @@ def build_server(
 
         return wrapper
 
-    @server.tool(name="recent_disclosures", title="최근 DART 공시 찾기", annotations=read_only)
-    @expected_errors
     async def recent_disclosures_tool(
         ticker: str | None = None,
         keyword: str | None = None,
@@ -158,7 +193,7 @@ def build_server(
         market: str | None = None,
         include_corrections: bool = False,
         limit: int = 30,
-    ) -> list[dict]:
+    ) -> CallToolResult:
         """Recent Korean DART filings (공시), newest first.
 
         Args:
@@ -169,8 +204,8 @@ def build_server(
             days: 0 = today only, 1 = yesterday and today (default). Up to 3660 with a
                 ticker, up to 7 for the whole market.
             market: "kospi", "kosdaq", "konex" or "etc".
-            include_corrections: Include amended (정정) filings.
-            limit: Maximum rows, default 30.
+            include_corrections: Include amended (정정) filings. They are left out by default.
+            limit: Maximum rows, default 30, at most 200. A note follows when more match.
 
         Each row has rcept_no; pass it to read_disclosure for the full text.
 
@@ -178,6 +213,13 @@ def build_server(
             Rows with rcept_no, date (KST filing date), company, ticker, title,
             market, is_correction and url (dart.fss.or.kr).
         """
+        if not 1 <= limit <= MAX_ROWS:
+            raise ValueError(f"limit must be between 1 and {MAX_ROWS}, got {limit}")
+        if not ticker and days > MAX_DAYS:
+            raise ValueError(
+                f"days must be at most {MAX_DAYS} for the whole market, got {days}; "
+                f"pass ticker to search one company up to {MAX_COMPANY_DAYS} days back"
+            )
         async with open_dart() as dart:
             items = await recent_disclosures(
                 dart,
@@ -186,9 +228,36 @@ def build_server(
                 days=days,
                 market=market,
                 include_corrections=include_corrections,
-                limit=limit,
+                limit=limit + 1,  # 하나 더 받아 잘렸는지 안다
             )
-        return [disclosure_row(d) for d in items]
+        rows = [dict(disclosure_row(d)) for d in items[:limit]]
+        notes = []
+        if not rows:
+            notes.append(f"No filings match (days={days}).")
+        if len(items) > limit:
+            notes.append(
+                f"Only the newest {limit} are shown and more match. Raise limit (at most "
+                f"{MAX_ROWS}) or narrow days or keyword; do not report {limit} as the total."
+            )
+        if not rows and not include_corrections:
+            notes.append(
+                "Amended (정정) filings were left out; set include_corrections=true to see them."
+            )
+        texts = [json.dumps(row, ensure_ascii=False, indent=2) for row in rows] + notes
+        return CallToolResult(
+            content=[TextContent(type="text", text=text) for text in texts],
+            structured_content={"result": rows},
+        )
+
+    # SDK 는 반환 타입으로 결과 스키마를 만든다. 이 모듈의 표기는 문자열로 남고(annotations)
+    # CallToolResult 는 이 함수 안에서만 import 하므로, SDK 가 이름을 찾지 못한다. 실제 타입을
+    # 넣어 등록한다.
+    recent_disclosures_tool.__annotations__["return"] = Annotated[
+        CallToolResult, list[dict[str, Any]]
+    ]
+    server.tool(name="recent_disclosures", title="최근 DART 공시 찾기", annotations=read_only)(
+        expected_errors(recent_disclosures_tool)
+    )
 
     @server.tool(title="공시 원문 읽기", annotations=read_only)
     @expected_errors
@@ -200,12 +269,18 @@ def build_server(
         Args:
             rcept_no: 14-digit receipt number from recent_disclosures (or the end of a
                 dart.fss.or.kr URL).
-            max_chars: Maximum characters to return (default 8000). Raise it to read on.
+            max_chars: Maximum characters to return (default 8000, at most 100000). Raise it
+                to read on.
 
         Returns:
             The filing text. When cut, it ends with a note of how many characters
             were left out.
         """
+        if max_chars > MAX_TEXT_CHARS:
+            raise ValueError(
+                f"max_chars must be at most {MAX_TEXT_CHARS}, got {max_chars}; "
+                "read the rest of a longer filing at its dart.fss.or.kr URL"
+            )
         async with open_dart() as dart:
             return await disclosure_text(dart, rcept_no, max_chars=max_chars)
 
@@ -248,7 +323,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         description="DART 공시를 AI 에이전트에 주는 MCP 서버 (stdio). DART_API_KEY 가 필요합니다.",
         epilog=(
             "Claude Code: claude mcp add krx-news -e DART_API_KEY=... -- "
-            "uvx --from 'krx-news-client[mcp]' krx-news-client-mcp"
+            'uvx --from "krx-news-client[mcp]" krx-news-client-mcp'
         ),
     )
     parser.add_argument("--version", action="store_true", help="버전을 찍고 끝낸다")

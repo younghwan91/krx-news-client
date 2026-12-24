@@ -4,7 +4,7 @@
     python examples/filings_to_csv.py 현대자동차 --days 90
 
 DART 무료 키(``DART_API_KEY``, https://opendart.fss.or.kr/)와 pandas 가 필요합니다
-(``pip install 'krx-news-client[pandas]'``). 회사명은 DART 정식 이름입니다("현대차"가 아니라
+(``pip install "krx-news-client[pandas]"``). 회사명은 DART 정식 이름입니다("현대차"가 아니라
 "현대자동차"). 정정·첨부 공시는 뺍니다.
 """
 
