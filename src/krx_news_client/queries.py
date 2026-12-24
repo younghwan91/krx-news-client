@@ -57,6 +57,18 @@ def stock_code(code: str) -> str:
     return normalized
 
 
+def _collapse_spaces(text: str) -> str:
+    """이어진 공백을 한 칸으로 접고 양끝을 자른다(DART 제목에는 긴 공백 덩어리가 있다).
+
+    Args:
+        text: 공시 제목이나 키워드.
+
+    Returns:
+        공백을 접은 문자열.
+    """
+    return " ".join(text.split())
+
+
 def _market_code(market: str | None) -> str | None:
     """시장 이름(``kospi`` 등) 또는 DART 코드(Y·K·N·E)를 DART ``corp_cls`` 로.
 
@@ -127,7 +139,8 @@ async def recent_disclosures(
             전 종목.
             ``MAX_TICKERS_PER_COMPANY_SEARCH``(10)개까지는 회사별로 검색해 호출이 적고
             기간을 ``MAX_COMPANY_DAYS``(약 10년)까지 늘릴 수 있다.
-        keyword: 공시 제목에 들어 있어야 할 말(예: ``"유상증자"``, ``"자기주식"``).
+        keyword: 공시 제목에 들어 있어야 할 말(예: ``"유상증자"``, ``"자기주식"``). 이어진
+            공백은 한 칸으로 보고 견준다(화면·JSON 의 제목을 그대로 붙여 넣어도 찾는다).
         days: 0 이면 오늘만, 1 이면 어제·오늘(``scrape_disclosures`` 기본과 같음).
             전체 시장 검색(종목 없음 또는 10개 초과)은 하루에 수십 호출이 들어 최대
             ``MAX_DAYS``(7).
@@ -175,6 +188,8 @@ async def recent_disclosures(
     else:
         codes = set(await ticker_codes(checked, dart))
 
+    needle = _collapse_spaces(keyword or "")
+
     def keep(d: Disclosure) -> bool:
         """종목·키워드·정정 조건에 맞는가.
 
@@ -186,7 +201,7 @@ async def recent_disclosures(
         """
         return (
             (not codes or d.ticker in codes)
-            and (not keyword or keyword in d.title)
+            and needle in _collapse_spaces(d.title)
             and (include_corrections or not d.is_correction)
         )
 
@@ -284,7 +299,7 @@ def to_disclosure_row(d: Disclosure) -> DisclosureRow:
         "date": d.published_at.astimezone(KST).date().isoformat(),
         "company": d.company,
         "ticker": d.ticker,
-        "title": " ".join(d.title.split()),  # DART 제목 안의 긴 공백 덩어리를 접는다
+        "title": _collapse_spaces(d.title),
         "market": d.corp_cls,
         "is_correction": d.is_correction,
         "url": d.url,

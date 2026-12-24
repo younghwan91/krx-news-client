@@ -36,11 +36,9 @@
 |---|---|---|---|
 | 비용 | P4 | `watch` 가 폴링마다 오늘 공시를 처음부터 다시 받는다. #71 의 실제 요청 확인(2026-12-07)에서 같은 날 안의 순서가 접수번호 순이 아니라고 나왔다. 그래서 "한 페이지가 모두 본 접수번호면 멈춤" 은 새 공시를 놓칠 수 있어 넣지 않았다 | `cli.py` `watch_once`, `queries.py` |
 | 입력 경계 | L4 | CLI 가 `DART_API_KEY` 만 보고 키 유무를 판단한다. `_2`·`_3` 만 있으면 이름 해석과 `watch` 공시가 꺼진다 | `cli.py` `_codes`, `_cmd_watch` |
-| 입력 경계 | L5 | 토스 대시보드 파서가 형식 변경을 `strict=True` 에서도 `[]` 로 삼킨다. 토스가 막혀 있어 지금은 영향이 없다 | `scrapers/toss.py` `scrape_news` |
 | 입력 경계 | 6절 | 모델이 시간대 없는(naive) datetime 을 받는다. 9시간 밀림(86cc785)과 같은 종류다 | `models/schemas.py` `published_at` |
 | 입력 경계 | 6절 | `Deduplicator` 에 `max_size` 보다 큰 묶음이 오면, 같은 항목을 폴링 때마다 새것으로 낸다 | `dedup.py` `filter_new` |
 | 입력 경계 | 6절 | MCP `limit`·`max_chars` 에 상한이 없다 | `mcp_server.py` |
-| 동시성 | 6절 | 키 회전 커서(`_key_cursor`)를 인스턴스가 공유한다. `gather` 로 동시에 쓰면 한도 초과로 오판할 수 있다 | `scrapers/dart.py` `_next_key` |
 | 성능 | P5–P8 | 회사별 조회를 하나씩 기다린다. 회사 목록 첫 로드가 겹칠 수 있다. MCP 가 호출마다 클라이언트를 새로 연다. `_suggest` 가 색인을 다시 만든다. 네이버 `sim` 정렬에는 조기 종료가 없다 | `queries.py`, `companies.py`, `mcp_server.py`, `scrapers/naver.py` |
 | 보안·CI 위생 | S2–S4 | `.gitignore` 가 `.env.*` 를 막지 않는다. `ci.yml` 에 `permissions` 가 없다(#50 이 `contents: read` 를 더한다). `publish.yml` 은 태그·버전 일치를 검사하지 않고, 배포 전 테스트가 없으며, 액션 ref 가 움직인다. `hashlib.md5` 에 `usedforsecurity=False` 가 없다(FIPS) | `.gitignore`, `.github/workflows/`, `scrapers/base.py` |
 | 데드 코드 | 4절 | 중복 구현을 한 곳으로 모은다: `_since_to_datetime`, `parse_pub_date`=`parse_rss_date`, `_TAG_RE`. `mcp_types` import 는 `mcp.types` 로 바꾼다. scripts 의 `SERIES` 와 `--with numpy` 도 정리한다 | `scrapers/toss.py`, `scrapers/naver.py`, `scrapers/yonhap.py`, `mcp_server.py`, `scripts/` |
@@ -49,7 +47,7 @@
 ### 2.1 순서
 
 1. **조용한 오답부터**: naive datetime 거부, `Deduplicator` 큰 묶음. 결과가 백테스트·실매매 입력이라 먼저 한다(CLAUDE.md "공통 데이터 로직").
-2. **기능이 꺼지는 경계**: L4, MCP 상한, 키 회전 커서.
+2. **기능이 꺼지는 경계**: L4, MCP 상한.
 3. **보안·CI 위생**: S2–S4. 공개 레포라 `.env.*` 와 `publish.yml` 검증이 앞선다.
 4. **비용**: P4, 그다음 P5–P8. P4 는 3.3 의 다른 멈춤 규칙이 먼저 있어야 한다.
 5. **정리**: 데드 코드, `doctor` mcp 버전. 3.1 과 함께 하면 한 번에 끝난다.
@@ -100,7 +98,7 @@
 ### 3.4 스크레이퍼 수명
 
 - 지금 상태: `easy` 는 호출마다 스크레이퍼를 열고 닫는다. MCP 도 도구 호출마다 `dart_factory()` 로 새로 연다.
-- 방향: MCP 는 `build_server` 안에서 `DartScraper` 하나를 지연 생성해 재사용한다(P7). 키 회전 커서는 그때 `asyncio.Lock` 으로 감싸거나 호출마다 따로 둔다(2절 동시성).
+- 방향: MCP 는 `build_server` 안에서 `DartScraper` 하나를 지연 생성해 재사용한다(P7). 키 회전 순서는 요청마다 따로 정하므로 도구 호출이 겹쳐도 안전하다.
 - `easy` 의 호출마다 열고 닫는 방식은 단순함이 장점이라 그대로 둔다.
 - 이벤트 루프를 막던 파싱은 #73 이 `asyncio.to_thread` 로 옮겼다. 그래서 오래 사는 MCP 서버에서 클라이언트를 재사용할 때 걸림이 없다.
 

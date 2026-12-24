@@ -349,6 +349,30 @@ def _read_list_page(resp: httpx.Response) -> dict[str, Any] | _Rejected:
     return _Rejected(status, data.get("message"))
 
 
+def _unseen_rows(rows: Sequence[dict[str, Any]], seen: set[str]) -> list[dict[str, Any]]:
+    """앞 페이지에서 이미 받은 접수번호를 뺀 행들. ``seen`` 에 새 접수번호를 더한다.
+
+    페이지를 넘기는 사이 새 공시가 접수되면 앞 페이지 끝의 공시가 다음 페이지로 밀려 두 번
+    온다. 백테스트 입력에 이벤트가 하나 더 생기면 안 된다.
+
+    Args:
+        rows: ``list.json`` 한 페이지의 원본 행.
+        seen: 지금까지 받은 접수번호. 제자리에서 바꾼다.
+
+    Returns:
+        처음 보는 행(순서 그대로). 접수번호가 없는 행은 견줄 수 없으므로 남긴다.
+    """
+    fresh: list[dict[str, Any]] = []
+    for row in rows:
+        rcept_no = str(row.get("rcept_no") or "")
+        if rcept_no in seen:
+            continue
+        if rcept_no:
+            seen.add(rcept_no)
+        fresh.append(row)
+    return fresh
+
+
 def _read_zip(resp: httpx.Response) -> bytes | None | _Rejected:
     """zip 을 주는 API(``corpCode.xml``·``document.xml``)의 응답을 읽는다.
 
@@ -451,15 +475,19 @@ class DartScraper(BaseScraper):
             )
         return cls(keys)
 
-    def _next_key(self) -> str:
-        """다음 차례의 키를 돌려주고 커서를 한 칸 옮긴다(라운드 로빈).
+    def _keys_in_turn(self) -> list[str]:
+        """요청 하나가 써 볼 키 순서. 키마다 한 번씩, 요청마다 시작 키를 한 칸 옮긴다.
+
+        순서를 요청 시작 때 정해 둔다. 시도할 때마다 공유 커서를 읽으면 ``asyncio.gather`` 로
+        겹친 다른 요청이 그 사이 커서를 옮겨, 소진된 키를 두 번 쓰고 살아 있는 키는 건너뛴 채
+        "모든 키 소진"으로 끝난다.
 
         Returns:
-            API 키. ``api_keys`` 가 비어 있으면 호출하지 않는다(호출부가 먼저 막는다).
+            ``api_keys`` 를 시작 위치만큼 돌린 목록. 키가 없으면 빈 목록.
         """
-        key = self.api_keys[self._key_cursor % len(self.api_keys)]
+        start = self._key_cursor % max(1, len(self.api_keys))
         self._key_cursor += 1
-        return key
+        return self.api_keys[start:] + self.api_keys[:start]
 
     async def scrape_news(self) -> list[NewsArticle]:
         """DART 는 뉴스가 없으므로 언제나 빈 목록이다.
@@ -543,7 +571,8 @@ class DartScraper(BaseScraper):
             corp_cls: 시장 구분(``Y``·``K``·``N``·``E``). None 이면 전체 시장.
 
         Returns:
-            모든 페이지의 ``list`` 항목(원본 dict)을 이은 목록.
+            모든 페이지의 ``list`` 항목(원본 dict)을 이은 목록. 접수번호마다 한 건이다
+            (페이지를 넘기는 사이 새 공시가 접수되면 DART 가 같은 행을 두 번 준다).
 
         Raises:
             DartQuotaExceededError: 키가 없거나 모든 키가 일한도(020)를 소진했다.
@@ -552,12 +581,13 @@ class DartScraper(BaseScraper):
             httpx.RequestError: 연결·타임아웃 오류(재시도 후).
         """
         rows: list[dict[str, Any]] = []
+        seen: set[str] = set()
         page = 1
         while True:
             payload = await self.search_disclosures(
                 bgn_de=bgn_de, end_de=end_de, corp_cls=corp_cls, page_no=page
             )
-            rows.extend(payload.get("list") or [])
+            rows.extend(_unseen_rows(payload.get("list") or [], seen))
             total_page = int(payload.get("total_page") or 0)
             if page >= total_page:
                 return rows
@@ -586,7 +616,7 @@ class DartScraper(BaseScraper):
 
         Raises:
             ValueError: ``bgn_de``·``end_de`` 가 ``YYYYMMDD`` 형식이 아니거나 시작일이
-                종료일보다 늦다(요청 전에).
+                종료일보다 늦다, 또는 ``corp_cls`` 가 빈 목록이다(요청 전에).
             DartQuotaExceededError: 키가 없거나 모든 키가 일한도(020)를 소진했다.
             DartAPIError: 000·013·020 외의 상태.
             httpx.HTTPStatusError: HTTP 오류(재시도 후).
@@ -597,6 +627,8 @@ class DartScraper(BaseScraper):
             classes = [corp_cls]
         else:
             classes = list(corp_cls)
+            if not classes:  # 빈 목록을 돌려주면 백필이 그 기간을 "공시 없음"으로 적재한다
+                raise ValueError("corp_cls is an empty list; pass None for the whole market")
         rows: list[dict[str, Any]] = []
         for bgn, stop in quarter_ranges(bgn_de, end_de):
             for cls_ in classes:
@@ -660,8 +692,8 @@ class DartScraper(BaseScraper):
             raise DartQuotaExceededError("no DART API key configured")
 
         last_message = ""
-        for _ in range(len(self.api_keys)):
-            resp = await self.fetch(url, params={"crtfc_key": self._next_key(), **params})
+        for key in self._keys_in_turn():
+            resp = await self.fetch(url, params={"crtfc_key": key, **params})
             result = read(resp)
             if not isinstance(result, _Rejected):
                 return result
@@ -788,8 +820,8 @@ class DartScraper(BaseScraper):
                 채우면 멈추는 데 쓴다). None(기본)이면 마지막 페이지까지 받는다.
 
         Returns:
-            ``Disclosure`` 목록(DART 응답 순서). ``strict=False`` 에서 중간에 실패했으면
-            그때까지 모은 일부. ``stop_when`` 이 True 를 돌려줬으면 그 페이지까지.
+            ``Disclosure`` 목록(DART 응답 순서, 접수번호마다 한 건). ``strict=False`` 에서 중간에
+            실패했으면 그때까지 모은 일부. ``stop_when`` 이 True 를 돌려줬으면 그 페이지까지.
 
         Raises:
             DartQuotaExceededError: 모든 키가 일한도(020)를 소진했다(``strict`` 와
@@ -810,6 +842,7 @@ class DartScraper(BaseScraper):
         end_de = end_de or today.strftime("%Y%m%d")
 
         disclosures: list[Disclosure] = []
+        seen: set[str] = set()
         page = 1
         while True:
             try:
@@ -826,7 +859,8 @@ class DartScraper(BaseScraper):
                     "DART API request failed (page %d), stopping with partial results", page
                 )
                 break
-            disclosures.extend(self._to_disclosure(item) for item in payload.get("list") or [])
+            rows = _unseen_rows(payload.get("list") or [], seen)
+            disclosures.extend(self._to_disclosure(item) for item in rows)
             total_page = int(payload.get("total_page") or 0)
             if page >= total_page:
                 break

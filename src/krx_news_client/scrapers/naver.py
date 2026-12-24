@@ -252,7 +252,8 @@ class NaverNewsScraper(BaseScraper):
         """
         if not 1 <= limit <= MAX_START + MAX_DISPLAY - 1:
             raise ValueError(f"limit must be 1..{MAX_START + MAX_DISPLAY - 1} (got {limit})")
-        codes = [normalize_stock_code(t).upper() for t in ticker_list(tickers)]
+        # 대문자로 바꾼 뒤 A 를 벗긴다 -- 거꾸로 하면 ``a005930`` 이 ``A005930`` 으로 남는다.
+        codes = [normalize_stock_code(str(t).upper()) for t in ticker_list(tickers)]
         bad = [t for t in codes if not is_stock_code(t)]
         if bad:  # 이름은 기사에 붙일 수 없다 -- 조용히 틀린 tickers 를 만들지 않는다
             raise ValueError(f"tickers must be 6-character KRX codes like 005930, got {bad}")
@@ -290,12 +291,13 @@ class NaverNewsScraper(BaseScraper):
         return articles
 
     async def scrape_news(
-        self, queries: Sequence[str] = DEFAULT_MARKET_QUERIES, *, limit: int = 100
+        self, queries: str | Sequence[str] = DEFAULT_MARKET_QUERIES, *, limit: int = 100
     ) -> list[NewsArticle]:
         """시장 전체 검색어(기본 ``"증시"``)의 최신 기사, 최신순·id 중복 제거.
 
         Args:
-            queries: 차례로 찾을 검색어들(기본 ``DEFAULT_MARKET_QUERIES``).
+            queries: 차례로 찾을 검색어들(기본 ``DEFAULT_MARKET_QUERIES``). 하나면 문자열로
+                줘도 된다(글자 단위로 쪼개지 않는다).
             limit: 검색어 하나당 최대 건수, 1~1099.
 
         Returns:
@@ -306,7 +308,7 @@ class NaverNewsScraper(BaseScraper):
             NaverAPIError: 네이버가 오류를 줬다. 검색어 하나가 실패하면 전체가 실패한다.
         """
         by_id: dict[str, NewsArticle] = {}
-        for query in queries:
+        for query in [queries] if isinstance(queries, str) else queries:
             for article in await self.search_news(
                 query, limit=limit, category=NewsCategory.MARKET
             ):

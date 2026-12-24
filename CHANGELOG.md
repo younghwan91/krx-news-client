@@ -12,6 +12,22 @@
   같다(예전 구현과 견주는 테스트로 고정). `krx-news` 를 띄울 때 bs4 를 불러오지 않아 시작이 약 35ms 빨라졌다.
 - **`beautifulsoup4` 를 런타임 의존성에서 뺐다.** 위 변경 뒤로 코드가 쓰지 않는다. 설치 크기가 줄고, 테스트용 `dev`
   extra 에만 남는다. bs4 를 이 패키지에 기대어 import 하던 코드는 직접 설치해야 한다.
+- **`search_disclosures_range(corp_cls=[])` 는 `ValueError` 다.** 지금까지는 요청 없이 빈 목록을 돌려줘 백필이 그
+  기간을 "공시 없음"으로 적재할 수 있었다. 전체 시장은 `None` 이다.
+- **토스 응답 모양이 바뀌면 조용히 넘기지 않는다.** `scrape_news(strict=True)` 는 `result.news` 가 없으면,
+  `fetch_article_detail` 은 발행 시각을 읽을 수 없으면 `TossResponseError` 를 올린다. 예전에는 각각 0건과
+  지금 시각을 돌려줬다.
+
+### Fixed
+
+- **DART 요청을 겹쳐 보내도 키를 건너뛰지 않는다.** `asyncio.gather` 로 부르면 요청끼리 키 순서를 밀어, 살아 있는
+  키가 있어도 `DartQuotaExceededError` 가 날 수 있었다. 이제 요청마다 모든 키를 한 번씩 써 본다.
+- **`search_disclosures_all`·`_range`·`scrape_disclosures` 가 접수번호마다 한 건만 준다.** 페이지를 넘기는 사이 새
+  공시가 접수되면 같은 공시가 두 번 나왔다. `recent_disclosures` 에는 이미 있던 처리다.
+- **`krx-news watch` 의 첫 폴링이 실패해도 밀린 기사·공시를 "새 것"으로 쏟아내지 않는다.** 섹션마다, 그리고 DART
+  를 따로 세어 처음 성공한 바퀴에서 `--limit` 만큼만 보인다. DART 목록 조회 오류도 이제 stderr 에 한 줄 알린다.
+- **공시 키워드가 화면에 보이는 제목과 맞는다.** DART 제목의 긴 공백 때문에, 출력에서 복사한 제목으로 찾으면 0건이었다.
+- **네이버 `scrape_news("삼성전자")` 가 글자마다 따로 검색하지 않는다.** 소문자 `a005930` 도 `005930` 으로 붙인다.
 
 ## [0.7.0] - 2026-12-07
 

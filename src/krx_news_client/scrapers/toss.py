@@ -303,6 +303,7 @@ class TossScraper(BaseScraper):
 
         Raises:
             TossBlockedError: 토스가 세션 검사로 거절했다(``strict`` 와 무관).
+            TossResponseError: ``strict=True`` 이고 응답에 ``result.news`` 리스트가 없다.
             httpx.HTTPStatusError: ``strict=True`` 이고 HTTP 오류(재시도 후).
             httpx.RequestError: ``strict=True`` 이고 연결·타임아웃 오류(재시도 후).
         """
@@ -332,6 +333,7 @@ class TossScraper(BaseScraper):
 
         Raises:
             TossBlockedError: 토스가 세션 검사로 거절했다.
+            TossResponseError: 응답에 ``result.news`` 리스트가 없다.
             httpx.HTTPStatusError: 그 밖의 HTTP 오류(재시도 후).
             httpx.RequestError: 연결·타임아웃 오류(재시도 후).
         """
@@ -339,7 +341,10 @@ class TossScraper(BaseScraper):
             DASHBOARD_NEWS_URL, json={"type": feed_type}
         )
         payload = resp.json()
-        items = payload.get("result", {}).get("news", [])
+        result = payload.get("result") if isinstance(payload, dict) else None
+        items = result.get("news") if isinstance(result, dict) else None
+        if not isinstance(items, list):
+            raise TossResponseError(f"unexpected Toss dashboard payload for {feed_type}")
         return [
             article
             for item in items
@@ -432,6 +437,7 @@ class TossScraper(BaseScraper):
 
         Raises:
             TossBlockedError: 토스가 세션 검사로 거절했다(None 으로 삼키지 않는다).
+            TossResponseError: 기사는 있는데 발행 시각(``createdAt``)을 읽을 수 없다.
             httpx.HTTPStatusError: 400·404 외의 HTTP 오류(재시도 후).
             httpx.RequestError: 연결·타임아웃 오류(재시도 후).
         """
@@ -441,6 +447,9 @@ class TossScraper(BaseScraper):
         detail = await self.fetch_article_detail_raw(news_id_or_url)
         if not news_id or not detail or not detail.get("title"):
             return None
+        published_at = self._parse_date(detail.get("createdAt"))
+        if published_at is None:  # 지금 시각으로 채우면 백테스트 입력이 틀린다
+            raise TossResponseError(f"Toss article {news_id} has no readable createdAt")
 
         source = detail.get("source") or {}
         return self._make_article(
@@ -451,7 +460,7 @@ class TossScraper(BaseScraper):
             summary="\n".join(detail.get("summarySentences") or []),
             tickers=[normalize_stock_code(c) for c in detail.get("stockCodes") or [] if c],
             author=source.get("name", "") if isinstance(source, dict) else str(source),
-            published_at=self._parse_date(detail.get("createdAt")),
+            published_at=published_at,
             news_id=news_id,
             news_type=detail.get("newsType") or "",
             sentiment=detail.get("sentiment") or "",
