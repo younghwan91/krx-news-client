@@ -13,7 +13,7 @@ import pytest
 
 from krx_news_client import KST, DartScraper, Deduplicator, YonhapScraper
 from krx_news_client.cli import ARTICLE_FIELDS, DISCLOSURE_FIELDS, main, watch_once
-from krx_news_client.queries import disclosure_text, recent_disclosures, stock_code
+from krx_news_client.queries import disclosure_text, recent_disclosures
 from krx_news_client.scrapers.base import BaseScraper
 from tests.conftest import CORP_CODE_URL, corp_code_zip
 
@@ -135,13 +135,6 @@ async def test_disclosure_text_rejects_bad_rcept_no(httpx_mock, bad):
         with pytest.raises(ValueError):
             await disclosure_text(dart, bad)
     assert not httpx_mock.get_requests()
-
-
-def test_stock_code():
-    assert stock_code("A005930") == "005930"
-    assert stock_code("0193K0") == "0193K0"
-    with pytest.raises(ValueError):
-        stock_code("AAPL")
 
 
 # --- CLI ---------------------------------------------------------------------
@@ -291,8 +284,12 @@ def test_cli_watch_refuses_aggressive_polling(argv):
 async def test_watch_once_only_returns_new_items(sources):
     seen = Deduplicator()
     async with YonhapScraper() as yna, DartScraper("k") as dart:
-        first = await watch_once(yna, dart, seen, set(), ["market"])
-        again = await watch_once(yna, dart, seen, set(), ["market"])
+        first = await watch_once(
+            yna, dart, seen, set(), ["market"], dart_errors=[], failed_feeds=[]
+        )
+        again = await watch_once(
+            yna, dart, seen, set(), ["market"], dart_errors=[], failed_feeds=[]
+        )
     assert first and again == []
 
 

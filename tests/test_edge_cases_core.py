@@ -42,7 +42,6 @@ from krx_news_client.queries import (
     disclosure_row,
     disclosure_text,
     recent_disclosures,
-    stock_code,
     ticker_codes,
 )
 from krx_news_client.redact import (
@@ -377,19 +376,6 @@ class TestLoadCompaniesCache:
 
 
 # --- queries -----------------------------------------------------------------
-
-
-class TestStockCode:
-    @pytest.mark.parametrize(
-        ("raw", "expected"), [(" 005930 ", "005930"), ("A0068Y0", "0068Y0")]
-    )
-    def test_normalizes(self, raw, expected):
-        assert stock_code(raw) == expected
-
-    @pytest.mark.parametrize("bad", ["", "12345", "1234567", "005 930", "00-930"])
-    def test_rejects(self, bad):
-        with pytest.raises(ValueError, match="ticker must be a 6-character KRX code"):
-            stock_code(bad)
 
 
 class TestTickerCodes:

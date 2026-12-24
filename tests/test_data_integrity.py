@@ -20,6 +20,7 @@ from krx_news_client import (
     TossScraper,
     cli,
 )
+from krx_news_client.companies import check_ticker
 from krx_news_client.queries import recent_disclosures
 from krx_news_client.scrapers.base import BaseScraper
 
@@ -151,6 +152,27 @@ async def test_toss_strict_dashboard_rejects_changed_shape(httpx_mock):
     async with TossScraper() as toss:
         with pytest.raises(TossResponseError, match="dashboard"):
             await toss.scrape_news(strict=True)
+
+
+async def test_toss_null_fields_do_not_drop_the_feed(httpx_mock):
+    base = {"title": "제목", "createdAt": "2026-12-04T09:00:00"}
+    rows = [
+        {**base, "newsId": "1"},
+        {**base, "newsId": "2", "contentText": None, "summary": None, "source": None},
+    ]
+    httpx_mock.add_response(url=TOSS_URL, json={"result": {"news": rows}}, is_reusable=True)
+    async with TossScraper() as toss:
+        found = await toss.scrape_news()
+    assert {a.news_id for a in found} == {"1", "2"}
+
+
+def test_every_entry_point_reads_a_code_the_same_way():
+    for raw, code in (("a005930", "005930"), ("A005930", "005930"), ("0193k0", "0193K0")):
+        assert check_ticker(raw) == TossScraper._validate_code(raw) == code
+    for name in ("ABCDEF", "SIMPAC"):  # 숫자로 시작하지 않으면 회사명이다
+        assert check_ticker(name) == name
+        with pytest.raises(ValueError, match="KRX code"):
+            TossScraper._validate_code(name)
 
 
 async def test_toss_detail_without_time_is_not_stamped_now(httpx_mock):

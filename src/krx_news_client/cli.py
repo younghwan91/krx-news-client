@@ -537,13 +537,13 @@ async def watch_once(
     codes: set[str],
     feeds: Sequence[str],
     *,
-    dart_errors: list[Exception] | None = None,
-    failed_feeds: list[str] | None = None,
+    dart_errors: list[Exception],
+    failed_feeds: list[str],
 ) -> list[NewsArticle | Disclosure]:
     """한 바퀴: 처음 보는 기사·공시만, 오래된 것부터.
 
-    폴링이라 관용적이다. 한 바퀴의 피드·DART 오류는 로그로 넘기고 다음
-    바퀴에 다시 받는다.
+    폴링이라 한 바퀴의 피드·DART 오류로 멈추지 않는다. 실패한 소스는 인자로 받은 목록에
+    담고, 다음 바퀴에 다시 받는다.
 
     Args:
         yna: 연합뉴스 스크레이퍼.
@@ -551,19 +551,12 @@ async def watch_once(
         seen: 이미 보여 준 항목을 기억하는 중복 제거기. 바퀴마다 갱신된다.
         codes: 남길 6자리 종목코드. 비면 전 종목.
         feeds: 읽을 연합뉴스 섹션(``FEEDS`` 의 키).
-        dart_errors: 주면 DART 쪽 오류(``WATCH_DART_ERRORS``)를 올리지 않고 여기에
-            담은 뒤 이번 바퀴의 기사만 돌려준다(``krx-news watch`` 가 쓴다). 이때는 목록
-            조회 오류도 담는다 -- 일부만 받은 바퀴를 성공으로 보지 않게. None 이면 목록
-            조회 오류는 로그로 넘기고, 회사 목록 오류와 한도 초과는 그대로 올린다.
-        failed_feeds: 주면 이번 바퀴에 받지 못한 섹션 이름을 여기에 담는다.
+        dart_errors: DART 쪽 오류(``WATCH_DART_ERRORS``)를 여기에 담는다. 이때 이번 바퀴의
+            공시는 하나도 돌려주지 않는다 -- 일부만 받은 바퀴를 성공으로 보지 않게.
+        failed_feeds: 이번 바퀴에 받지 못한 섹션 이름을 여기에 담는다.
 
     Returns:
         새 기사·공시를 ``published_at``(같으면 접수번호) 오름차순으로.
-
-    Raises:
-        DartAPIError: ``dart_errors`` 가 None 이고 회사 목록 조회 중 DART 가 오류를 줬다.
-        DartQuotaExceededError: ``dart_errors`` 가 None 이고 모든 키의 일한도가 찼다.
-        httpx.HTTPError: ``dart_errors`` 가 None 이고 회사 목록 조회 중 HTTP 오류가 났다.
     """
     found: list[NewsArticle | Disclosure] = []
     for feed in feeds:
@@ -571,22 +564,17 @@ async def watch_once(
             articles = await yna.scrape_news([feed], strict=True)
         except (YonhapFeedError, httpx.HTTPError) as e:
             logger.warning("Failed to scrape Yonhap feed %s: %s", feed, e)
-            if failed_feeds is not None:
-                failed_feeds.append(feed)
+            failed_feeds.append(feed)
             continue
         found.extend(a for a in seen.filter_new(articles) if not codes or codes & set(a.tickers))
     if dart is not None:
         # 오늘 것만 -- 폴링마다 어제까지 훑으면 키 하루 한도(2만 건)를 금방 넘긴다.
-        # 폴링이라 관용: 한 바퀴의 DART 오류는 로그로 넘기고 다음 바퀴에 다시 받는다.
-        # 회사 목록(corpCode.xml) 조회 오류와 한도 초과는 strict 와 상관없이 올라오므로
-        # 여기서 받아 둔다. 그래야 이미 본 것으로 표시한 기사를 잃지 않는다.
+        # 오류는 받아 둔다. 그래야 위에서 이미 본 것으로 표시한 기사를 잃지 않는다.
         try:
             disclosures = await recent_disclosures(
-                dart, tickers=sorted(codes), days=0, limit=None, strict=dart_errors is not None
+                dart, tickers=sorted(codes), days=0, limit=None
             )
         except WATCH_DART_ERRORS as e:
-            if dart_errors is None:
-                raise
             dart_errors.append(e)
         else:
             found.extend(seen.filter_new(disclosures))

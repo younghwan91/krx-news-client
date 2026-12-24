@@ -78,14 +78,7 @@ async def test_watch_once_collects_dart_errors_and_returns_news(news_only):
     errors: list[Exception] = []
     async with YonhapScraper() as yna, DartScraper("k") as dart:
         found = await watch_once(
-            yna, dart, Deduplicator(), set(), ["market"], dart_errors=errors
+            yna, dart, Deduplicator(), set(), ["market"], dart_errors=errors, failed_feeds=[]
         )
     assert found  # 기사는 이미 본 것으로 표시됐으니 이번 바퀴에 돌려줘야 한다
     assert len(errors) == 1 and isinstance(errors[0], DartQuotaExceededError)
-
-
-async def test_watch_once_still_raises_without_error_list(news_only):
-    news_only.add_response(url=CORP_CODE_URL, status_code=503, is_reusable=True)
-    async with YonhapScraper() as yna, DartScraper("k") as dart:
-        with pytest.raises(Exception, match="503"):
-            await watch_once(yna, dart, Deduplicator(), {"005930"}, ["market"])

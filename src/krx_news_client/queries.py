@@ -14,7 +14,7 @@ from krx_news_client.companies import check_ticker, load_companies, looks_like_c
 from krx_news_client.models.payloads import DisclosureRow
 from krx_news_client.models.schemas import KST, Company, Disclosure
 from krx_news_client.scrapers.dart import DartScraper
-from krx_news_client.scrapers.toss import normalize_stock_code, ticker_list
+from krx_news_client.scrapers.toss import ticker_list
 from krx_news_client.settings import QUERY_LIMITS
 
 # 아래 한도의 정의는 ``settings.QUERY_LIMITS`` 다. 모듈 상수는 하위호환 별칭이다.
@@ -37,24 +37,6 @@ _NAMES_NEED_KEY = (
 )
 
 MARKETS = {"kospi": "Y", "kosdaq": "K", "konex": "N", "etc": "E"}
-
-
-def stock_code(code: str) -> str:
-    """``005930``·``A005930`` → ``005930``. 그 밖의 형식은 ``ValueError``(조용한 0건 방지).
-
-    Args:
-        code: 종목코드(``A`` 접두 허용).
-
-    Returns:
-        정규화한 6자리 영숫자 종목코드.
-
-    Raises:
-        ValueError: 정규화한 값이 6자리 영숫자가 아니다.
-    """
-    normalized = normalize_stock_code(code).upper()
-    if not (len(normalized) == 6 and normalized.isalnum()):
-        raise ValueError(f"ticker must be a 6-character KRX code like 005930, got {code!r}")
-    return normalized
 
 
 def _collapse_spaces(text: str) -> str:
@@ -148,8 +130,8 @@ async def recent_disclosures(
         include_corrections: False 면 정정·첨부 공시를 뺀다.
         limit: 돌려줄 최대 건수. None 이면 전부.
         strict: True(기본)면 DART 오류(``DartAPIError``·HTTP 오류)를 그대로 올린다 -- 키
-            오류·점검 중을 "공시 없음"으로 돌려주지 않는다. 폴링 루프(``krx-news watch``)만
-            False 로 불러 한 바퀴의 실패를 로그로 넘긴다. 이 값은
+            오류·점검 중을 "공시 없음"으로 돌려주지 않는다. False 면 목록 조회 오류를 로그로
+            넘기고 그때까지 받은 것만 준다. 이 값은
             ``DartScraper.scrape_disclosures`` 에 그대로 넘어간다(회사 목록 조회에는 쓰이지
             않는다).
 

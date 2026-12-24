@@ -98,11 +98,15 @@ async def test_lenient_scrape_disclosures_is_still_the_default(httpx_mock, fast)
         assert await dart.scrape_disclosures() == []
 
 
-async def test_watch_poll_stays_lenient(httpx_mock, fast):
+async def test_watch_poll_keeps_news_on_a_dart_error(httpx_mock, fast):
     httpx_mock.add_response(url=YNA_URL, content=(FIXTURES / "yonhap_market.xml").read_bytes())
     httpx_mock.add_response(url=LIST_URL, json=BAD_KEY)
     async with YonhapScraper() as yna, DartScraper("k") as dart:
-        found = await watch_once(yna, dart, Deduplicator(), set(), ["market"])
+        errors: list[Exception] = []
+        found = await watch_once(
+            yna, dart, Deduplicator(), set(), ["market"], dart_errors=errors, failed_feeds=[]
+        )
+    assert len(errors) == 1
     assert found and not any(isinstance(x, Disclosure) for x in found)
 
 

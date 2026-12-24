@@ -58,7 +58,6 @@ FEED_TYPES: dict[str, NewsCategory] = {
 }
 
 _BODY_BLOCK_TYPES = ("summary", "sub_headline", "text")
-_STOCK_CODE_RE = re.compile(r"^[0-9A-Z]{6}$")
 
 
 class TossResponseError(ValueError):
@@ -186,7 +185,7 @@ def normalize_stock_code(code: str) -> str:
         ``A`` 를 벗긴 6자리 코드, 해당하지 않으면 공백만 벗긴 원래 코드.
     """
     code = str(code or "").strip()
-    if len(code) == 7 and code.startswith("A"):
+    if len(code) == 7 and code[0] in "Aa":
         return code[1:]
     return code
 
@@ -372,10 +371,11 @@ class TossScraper(BaseScraper):
             title=title,
             url=build_article_url(news_id),
             category=category,
-            content=item.get("contentText", ""),
-            summary=item.get("summary", ""),
+            # 값이 null 인 항목 하나가 모델 검증에 걸려 피드 전체를 버리지 않게 한다.
+            content=item.get("contentText") or "",
+            summary=item.get("summary") or "",
             tickers=self._extract_tickers(item),
-            author=item.get("source", ""),
+            author=item.get("source") or "",
             published_at=published_at,
             news_id=news_id,
             news_type=item.get("newsType") or "",
@@ -604,10 +604,10 @@ class TossScraper(BaseScraper):
             6자리 코드(숫자·영대문자).
 
         Raises:
-            ValueError: 정규화한 코드가 6자리 숫자·영대문자가 아니다.
+            ValueError: 정규화한 코드가 숫자로 시작하는 6자리 영숫자가 아니다.
         """
-        stock_code = normalize_stock_code(code)
-        if not _STOCK_CODE_RE.match(stock_code):
+        stock_code = normalize_stock_code(code).upper()
+        if not is_stock_code(stock_code):
             raise ValueError(
                 f"Toss company news needs a 6-char KRX code like 005930 (got {code!r})"
             )
