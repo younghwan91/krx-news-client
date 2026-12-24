@@ -139,7 +139,8 @@ class NaverNewsScraper(BaseScraper):
         super().__init__()
         # 파일에서 읽은 키에는 줄바꿈이 붙기 쉽다. 헤더에 못 쓰는 글자가 남으면 HTTP 라이브러리가
         # 값을 통째로 담은 오류를 내고, 그것이 로그에 남는다 -- 여기서 값 없이 막는다.
-        client_id, client_secret = client_id.strip(), client_secret.strip()
+        # ``os.environ.get`` 의 None 도 "키 없음"으로 안내한다.
+        client_id, client_secret = (client_id or "").strip(), (client_secret or "").strip()
         for name, value in ((CLIENT_ID_ENV, client_id), (CLIENT_SECRET_ENV, client_secret)):
             if not (value.isascii() and value.isprintable()):
                 raise ValueError(f"{name} contains characters that cannot be sent; copy it again")
@@ -274,6 +275,7 @@ class NaverNewsScraper(BaseScraper):
             raise ValueError(f"tickers must be 6-character KRX codes like 005930, got {bad}")
         since_at = since_to_datetime(since)
         by_id: dict[str, NewsArticle] = {}
+        any_parsed = False
         start, overlap = 1, 0  # overlap: 마지막 페이지를 start=1000 으로 당겨 겹친 건수
         while len(by_id) < limit:
             display = min(MAX_DISPLAY, limit - len(by_id) + overlap)
@@ -282,7 +284,10 @@ class NaverNewsScraper(BaseScraper):
             parsed = [
                 a for item in items if (a := self._parse_item(item, category, codes)) is not None
             ]
-            if items and not parsed:  # 형식 변경을 "검색 결과 없음"으로 넘기지 않는다
+            any_parsed = any_parsed or bool(parsed)
+            # 형식 변경을 "검색 결과 없음"으로 넘기지 않는다. 앞 페이지를 읽었다면 형식은 그대로이고
+            # 마지막 페이지의 한두 건만 이상한 것이니, 받은 기사를 버리지 않는다.
+            if items and not any_parsed:
                 raise NaverAPIError(
                     200, "",
                     f"none of the {len(items)} items has a readable title, link and pubDate",
