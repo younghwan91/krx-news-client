@@ -39,7 +39,6 @@
 | 입력 경계 | 6절 | `Deduplicator` 에 `max_size` 보다 큰 묶음이 오면, 같은 항목을 폴링 때마다 새것으로 낸다 | `dedup.py` `filter_new` |
 | 입력 경계 | 6절 | MCP `limit`·`max_chars` 에 상한이 없다 | `mcp_server.py` |
 | 성능 | P5–P8 | 회사별 조회를 하나씩 기다린다. 회사 목록 첫 로드가 겹칠 수 있다. MCP 가 호출마다 클라이언트를 새로 연다. `_suggest` 가 색인을 다시 만든다. 네이버 `sim` 정렬에는 조기 종료가 없다 | `queries.py`, `companies.py`, `mcp_server.py`, `scrapers/naver.py` |
-| 보안·CI 위생 | S2–S4 | `.gitignore` 가 `.env.*` 를 막지 않는다. `ci.yml` 에 `permissions` 가 없다(#50 이 `contents: read` 를 더한다). `publish.yml` 은 태그·버전 일치를 검사하지 않고, 배포 전 테스트가 없으며, 액션 ref 가 움직인다. `hashlib.md5` 에 `usedforsecurity=False` 가 없다(FIPS) | `.gitignore`, `.github/workflows/`, `scrapers/base.py` |
 | 데드 코드 | 4절 | 중복 구현을 한 곳으로 모은다: `_since_to_datetime`, `parse_pub_date`=`parse_rss_date`, `_TAG_RE`. `mcp_types` import 는 `mcp.types` 로 바꾼다. scripts 의 `SERIES` 와 `--with numpy` 도 정리한다 | `scrapers/toss.py`, `scrapers/naver.py`, `scrapers/yonhap.py`, `mcp_server.py`, `scripts/` |
 | 점검 | 6절 | `doctor` 가 mcp 2.x 인지까지는 보지 않는다 | `doctor.py` |
 
@@ -47,9 +46,8 @@
 
 1. **조용한 오답부터**: naive datetime 거부, `Deduplicator` 큰 묶음. 결과가 백테스트·실매매 입력이라 먼저 한다(CLAUDE.md "공통 데이터 로직").
 2. **기능이 꺼지는 경계**: MCP 상한.
-3. **보안·CI 위생**: S2–S4. 공개 레포라 `.env.*` 와 `publish.yml` 검증이 앞선다.
-4. **비용**: P4, 그다음 P5–P8. P4 는 3.3 의 다른 멈춤 규칙이 먼저 있어야 한다.
-5. **정리**: 데드 코드, `doctor` mcp 버전. 3.1 과 함께 하면 한 번에 끝난다.
+3. **비용**: P4, 그다음 P5–P8. P4 는 3.3 의 다른 멈춤 규칙이 먼저 있어야 한다.
+4. **정리**: 데드 코드, `doctor` mcp 버전. 3.1 과 함께 하면 한 번에 끝난다.
 
 ## 3. 구조 확장 방향
 

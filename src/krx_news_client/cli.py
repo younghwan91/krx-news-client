@@ -22,6 +22,7 @@ import csv
 import json
 import logging
 import os
+import re
 import sys
 from collections.abc import Sequence
 from datetime import date, datetime
@@ -157,6 +158,25 @@ class _Style:
         return self._wrap("33", text)
 
 
+#: 화면에 찍지 않을 제어 문자(C0·DEL·C1). 줄바꿈과 탭은 남긴다.
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def _printable(text: str) -> str:
+    """원격에서 온 글을 터미널에 찍기 전에 제어 문자를 뺀다.
+
+    공시·기사 글에 ESC 가 섞이면 화면을 지우거나 앞 줄을 덮어쓸 수 있다. 라이브러리가 돌려주는
+    모델과 ``--json`` 은 원문 그대로 둔다.
+
+    Args:
+        text: 제목·회사명·URL·원문 등.
+
+    Returns:
+        제어 문자를 뺀 글.
+    """
+    return _CONTROL_RE.sub("", text)
+
+
 def _article_line(a: NewsArticle, style: _Style) -> str:
     """기사 한 건을 두 줄로: KST 시각·종목코드·제목, 그 아래 URL.
 
@@ -168,8 +188,9 @@ def _article_line(a: NewsArticle, style: _Style) -> str:
         줄바꿈이 든 두 줄짜리 문자열.
     """
     when = a.published_at.astimezone(KST).strftime("%m-%d %H:%M")
-    tickers = style.accent(" ".join(a.tickers)) + " " if a.tickers else ""
-    return f"{style.dim(when)}  {tickers}{a.title}\n             {style.dim(a.url)}"
+    tickers = style.accent(_printable(" ".join(a.tickers))) + " " if a.tickers else ""
+    title, url = " ".join(_printable(a.title).split()), _printable(a.url)
+    return f"{style.dim(when)}  {tickers}{title}\n             {style.dim(url)}"
 
 
 def _disclosure_line(d: Disclosure, style: _Style) -> str:
@@ -186,10 +207,11 @@ def _disclosure_line(d: Disclosure, style: _Style) -> str:
         줄바꿈이 든 두 줄짜리 문자열.
     """
     tag = style.warn("[정정] ") if d.is_correction else ""
-    code = style.accent(d.ticker or "------")
+    code = style.accent(_printable(d.ticker) or "------")
+    company, title = _printable(d.company), " ".join(_printable(d.title).split())
     return (
-        f"{style.dim(d.published_at.strftime('%m-%d').ljust(11))}  {code} {style.bold(d.company)}  "
-        f"{tag}{' '.join(d.title.split())}\n             {style.dim(d.url)}"
+        f"{style.dim(d.published_at.strftime('%m-%d').ljust(11))}  {code} {style.bold(company)}  "
+        f"{tag}{title}\n             {style.dim(_printable(d.url))}"
     )
 
 
@@ -471,7 +493,7 @@ async def _cmd_doc(args: argparse.Namespace, out: TextIO) -> int:
     """
     async with _dart_from_env() as dart:
         text = await disclosure_text(dart, args.rcept_no, max_chars=args.max_chars)
-    print(text, file=out)
+    print(_printable(text), file=out)
     return 0
 
 

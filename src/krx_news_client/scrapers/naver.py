@@ -126,13 +126,20 @@ class NaverNewsScraper(BaseScraper):
         """키로 스크레이퍼를 만든다. 요청은 아직 보내지 않는다.
 
         Args:
-            client_id: 네이버 개발자 센터의 Client ID.
-            client_secret: 같은 애플리케이션의 Client Secret.
+            client_id: 네이버 개발자 센터의 Client ID. 앞뒤 공백은 자른다.
+            client_secret: 같은 애플리케이션의 Client Secret. 앞뒤 공백은 자른다.
 
         Raises:
+            ValueError: 값에 헤더로 보낼 수 없는 글자가 있다(메시지에 값은 없다).
             NaverKeyMissingError: 둘 중 하나라도 비었다. 메시지에 발급 방법이 있다.
         """
         super().__init__()
+        # 파일에서 읽은 키에는 줄바꿈이 붙기 쉽다. 헤더에 못 쓰는 글자가 남으면 HTTP 라이브러리가
+        # 값을 통째로 담은 오류를 내고, 그것이 로그에 남는다 -- 여기서 값 없이 막는다.
+        client_id, client_secret = client_id.strip(), client_secret.strip()
+        for name, value in ((CLIENT_ID_ENV, client_id), (CLIENT_SECRET_ENV, client_secret)):
+            if not (value.isascii() and value.isprintable()):
+                raise ValueError(f"{name} contains characters that cannot be sent; copy it again")
         if not client_id or not client_secret:
             raise NaverKeyMissingError(f"Naver client id/secret missing. {KEY_HELP}")
         self._client_id = client_id
@@ -208,6 +215,8 @@ class NaverNewsScraper(BaseScraper):
                     "X-Naver-Client-Id": self._client_id,
                     "X-Naver-Client-Secret": self._client_secret,
                 },
+                # 리다이렉트를 따라가면 httpx 가 이 헤더들을 다른 호스트에도 보낸다.
+                follow_redirects=False,
             )
         except httpx.HTTPStatusError as e:
             raise self._api_error(e.response) from e
