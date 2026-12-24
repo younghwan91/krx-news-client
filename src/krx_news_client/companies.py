@@ -13,10 +13,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import difflib
 import time
 from collections import defaultdict
 from collections.abc import Iterable
+from weakref import WeakKeyDictionary
 
 from krx_news_client.models.schemas import Company
 from krx_news_client.scrapers.dart import DartScraper, parse_corp_code_xml
@@ -28,6 +30,10 @@ from krx_news_client.settings import CACHE
 CACHE_SECONDS = CACHE.company_cache_seconds
 
 _cache: dict[str, tuple[float, CompanyDirectory]] = {}
+
+#: 이벤트 루프마다 하나인 잠금. ``asyncio.Lock`` 은 만든 루프에서만 쓸 수 있는데, 동기
+#: 함수(``easy``)는 부를 때마다 새 루프를 연다.
+_locks: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakKeyDictionary()
 
 
 def clear_cache() -> None:
@@ -183,7 +189,8 @@ class CompanyDirectory:
 async def load_companies(dart: DartScraper) -> CompanyDirectory:
     """DART 회사 목록. 처음 한 번 받아 ``CACHE_SECONDS`` 동안 메모리에서 다시 쓴다.
 
-    캐시는 프로세스 전역이라 다른 ``dart`` 객체로 불러도 같은 목록을 돌려준다.
+    캐시는 프로세스 전역이라 다른 ``dart`` 객체로 불러도 같은 목록을 돌려준다. 같은 루프에서
+    겹쳐 부르면(MCP 도구 여러 개) 하나만 받고 나머지는 기다렸다가 그 목록을 쓴다.
 
     Args:
         dart: 캐시가 비었거나 만료됐을 때 목록을 받을 스크레이퍼.
@@ -195,9 +202,10 @@ async def load_companies(dart: DartScraper) -> CompanyDirectory:
         DartAPIError: DART 가 오류를 줬다.
         DartQuotaExceededError: 모든 키의 일한도가 찼다.
     """
-    cached = _cache.get("directory")
-    if cached is not None and time.monotonic() - cached[0] < CACHE_SECONDS:
-        return cached[1]
-    directory = CompanyDirectory(await dart.fetch_companies())
-    _cache["directory"] = (time.monotonic(), directory)
-    return directory
+    async with _locks.setdefault(asyncio.get_running_loop(), asyncio.Lock()):
+        cached = _cache.get("directory")
+        if cached is not None and time.monotonic() - cached[0] < CACHE_SECONDS:
+            return cached[1]
+        directory = CompanyDirectory(await dart.fetch_companies())
+        _cache["directory"] = (time.monotonic(), directory)
+        return directory

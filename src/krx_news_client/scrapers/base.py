@@ -222,12 +222,17 @@ class BaseScraper(ABC):
         self._client_loop = None
 
     async def _throttle(self) -> None:
-        """직전 요청 뒤 ``min_delay``~``max_delay`` 초 무작위 간격이 지나도록 기다린다."""
-        elapsed = time.monotonic() - self._last_request_time
+        """직전 요청 뒤 ``min_delay``~``max_delay`` 초 무작위 간격이 지나도록 기다린다.
+
+        보낼 시각을 자기 전에 잡아 둔다. 자고 나서 적으면 ``asyncio.gather`` 로 겹친 요청이
+        모두 같은 "직전 요청"을 보고 한꺼번에 나간다.
+        """
+        now = time.monotonic()
         delay = random.uniform(self.min_delay, self.max_delay)
-        if elapsed < delay:
-            await asyncio.sleep(delay - elapsed)
-        self._last_request_time = time.monotonic()
+        send_at = max(now, self._last_request_time + delay)
+        self._last_request_time = send_at
+        if send_at > now:
+            await asyncio.sleep(send_at - now)
 
     async def fetch(self, url: str, **kwargs: Any) -> httpx.Response:
         """GET 요청을 지연·재시도를 거쳐 보낸다.
