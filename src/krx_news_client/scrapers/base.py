@@ -232,7 +232,12 @@ class BaseScraper(ABC):
         send_at = max(now, self._last_request_time + delay)
         self._last_request_time = send_at
         if send_at > now:
-            await asyncio.sleep(send_at - now)
+            try:
+                await asyncio.sleep(send_at - now)
+            except asyncio.CancelledError:
+                # 보내지 않을 요청이 잡아 둔 시각을 지운다. 두면 다음 요청이 그만큼 기다린다.
+                self._last_request_time = min(self._last_request_time, time.monotonic())
+                raise
 
     async def fetch(self, url: str, **kwargs: Any) -> httpx.Response:
         """GET 요청을 지연·재시도를 거쳐 보낸다.
