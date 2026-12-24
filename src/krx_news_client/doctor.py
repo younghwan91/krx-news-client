@@ -110,6 +110,10 @@ class _Report:
             print(f"    {row}", file=self.out)
 
 
+#: 점검은 한 번만 시도한다. 방화벽에 막힌 곳에서는 재시도·대기까지 더해 몇 분이 걸렸다.
+_TRIES = 1
+
+
 async def _check_yonhap(report: _Report) -> None:
     """연합뉴스 마켓+ RSS 를 한 번 받아 본다(키 없음).
 
@@ -120,6 +124,7 @@ async def _check_yonhap(report: _Report) -> None:
     """
     try:
         async with YonhapScraper() as yna:
+            yna.max_retries = _TRIES
             articles = await yna.fetch_feed("market")
     except Exception as e:  # noqa: BLE001 -- 무엇이든 한 줄로 보여 준다
         report.line(FAIL, "연합뉴스 RSS", f"받지 못했습니다: {e}", "네트워크·방화벽을 확인하세요.")
@@ -157,6 +162,7 @@ async def _check_dart(report: _Report, env: Mapping[str, str], platform: str) ->
         label = "DART 키" if len(keys) == 1 else f"DART 키 {number}"
         try:
             async with DartScraper(key) as dart:
+                dart.max_retries = _TRIES
                 await dart.search_disclosures(bgn_de=today, end_de=today, page_count=1)
         except DartQuotaExceededError as e:
             spare = "" if len(keys) > 1 else " 또는 DART_API_KEY_2 에 두 번째 키를 넣으세요"
@@ -199,6 +205,7 @@ async def _check_naver(report: _Report, env: Mapping[str, str], platform: str) -
         return
     try:
         async with NaverNewsScraper.from_env(env=env) as naver:
+            naver.max_retries = _TRIES
             await naver.search_news_page("증시", display=1)
     except NaverAPIError as e:
         report.line(FAIL, "네이버 검색 키", f"네이버가 거절했습니다: {e}")

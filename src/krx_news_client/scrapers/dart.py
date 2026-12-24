@@ -445,6 +445,9 @@ class DartScraper(BaseScraper):
         #: 단일 키만 쓰던 기존 호출부와의 하위호환(``self.api_key`` 참조).
         self.api_key = self.api_keys[0] if self.api_keys else ""
         self._key_cursor = 0
+        #: 마지막 응답이 한도 초과(020)였던 키. 빼지 않고 순서만 뒤로 미룬다 -- 한도가 언제
+        #: 풀리는지 몰라도 되고, 다시 성공하면 표시를 지운다.
+        self._exhausted: set[str] = set()
 
     @classmethod
     def from_env(
@@ -483,11 +486,13 @@ class DartScraper(BaseScraper):
         "모든 키 소진"으로 끝난다.
 
         Returns:
-            ``api_keys`` 를 시작 위치만큼 돌린 목록. 키가 없으면 빈 목록.
+            ``api_keys`` 를 시작 위치만큼 돌리고, 한도가 찼던 키를 뒤로 보낸 목록. 키가
+            없으면 빈 목록.
         """
         start = self._key_cursor % max(1, len(self.api_keys))
         self._key_cursor += 1
-        return self.api_keys[start:] + self.api_keys[:start]
+        turn = self.api_keys[start:] + self.api_keys[:start]
+        return sorted(turn, key=self._exhausted.__contains__)  # 안정 정렬이라 나머지 순서는 그대로
 
     async def scrape_news(self) -> list[NewsArticle]:
         """DART 는 뉴스가 없으므로 언제나 빈 목록이다.
@@ -699,10 +704,12 @@ class DartScraper(BaseScraper):
             resp = await self.fetch(url, params={"crtfc_key": key, **params})
             result = read(resp)
             if not isinstance(result, _Rejected):
+                self._exhausted.discard(key)
                 return result
             last_message = f"{result.status} {result.message}"
             if result.status != QUOTA_EXHAUSTED_STATUS:
                 raise DartAPIError(f"DART {what} error: {last_message}")
+            self._exhausted.add(key)
         raise DartQuotaExceededError(
             f"all {len(self.api_keys)} configured DART key(s) exhausted daily quota: {last_message}"
         )
