@@ -311,6 +311,8 @@ class BaseScraper(ABC):
                 await asyncio.sleep(wait)
             except httpx.RequestError as e:
                 scrub_exception(e)
+                if not str(e):  # httpx 의 타임아웃은 메시지가 비어 있다 -- 원인을 적는다
+                    e.args = (f"{type(e).__name__} (timeout {self.timeout:g}s)",)
                 if attempt == self.max_retries:
                     raise
                 logger.warning(

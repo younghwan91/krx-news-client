@@ -165,7 +165,9 @@ class YonhapScraper(BaseScraper):
             ``<item>`` 순서대로의 기사들.
 
         Raises:
-            YonhapFeedError: XML 문법 오류이거나 루트가 ``rss/channel`` 이 아니다.
+            YonhapFeedError: XML 문법 오류이거나 루트가 ``rss/channel`` 이 아니다. 또는
+                ``<item>`` 이 있는데 하나도 읽지 못했다(형식 변경을 "기사 없음"으로 넘기지
+                않는다).
         """
         try:
             root = etree.fromstring(xml, parser=_XML_PARSER)
@@ -174,11 +176,13 @@ class YonhapScraper(BaseScraper):
         channel = root.find("channel") if root.tag == "rss" else None
         if channel is None:
             raise YonhapFeedError(f"unexpected Yonhap RSS root <{root.tag}>")
-        return [
-            article
-            for item in channel.iterfind("item")
-            if (article := self._parse_item(item, category)) is not None
-        ]
+        items = channel.findall("item")
+        articles = [a for item in items if (a := self._parse_item(item, category)) is not None]
+        if items and not articles:
+            raise YonhapFeedError(
+                f"none of the {len(items)} Yonhap RSS items has a readable title, link and pubDate"
+            )
+        return articles
 
     def _parse_item(self, item: etree._Element, category: NewsCategory) -> NewsArticle | None:
         """RSS ``<item>`` 하나를 ``NewsArticle`` 로.

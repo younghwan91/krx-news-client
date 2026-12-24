@@ -189,7 +189,7 @@ class NaverNewsScraper(BaseScraper):
             ValueError: 빈 검색어, ``display`` 1~100 밖, ``start`` 1~1000 밖, 모르는
                 ``sort`` -- 요청 전에 막는다(네이버는 400 SE02/SE03/SE04).
             NaverAPIError: 네이버가 오류를 줬다. 401/403 이면 키 발급 안내가 붙는다.
-                응답에 ``items`` 리스트가 없을 때도 이 예외다.
+                응답이 JSON 이 아니거나 ``items`` 리스트가 없을 때도 이 예외다.
             httpx.RequestError: 재시도 뒤에도 네트워크 오류가 났다(``BaseScraper.fetch``).
         """
         if not query or not query.strip():
@@ -211,7 +211,10 @@ class NaverNewsScraper(BaseScraper):
             )
         except httpx.HTTPStatusError as e:
             raise self._api_error(e.response) from e
-        payload = resp.json()
+        try:
+            payload = resp.json()
+        except ValueError as e:  # 그대로 두면 CLI 가 "잘못된 인자"(종료 2)로 다룬다
+            raise NaverAPIError(resp.status_code, "", "non-JSON response") from e
         if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
             raise NaverAPIError(resp.status_code, "", "unexpected payload (no items list)")
         return payload
@@ -248,7 +251,8 @@ class NaverNewsScraper(BaseScraper):
             ValueError: ``limit`` 이 1~1099 밖, ``tickers`` 에 6자리 종목코드가 아닌 값이
                 있거나 ``search_news_page`` 의 인자 검사에 걸렸다(빈 검색어, 모르는
                 ``sort``).
-            NaverAPIError: 네이버가 오류를 줬다(``search_news_page``).
+            NaverAPIError: 네이버가 오류를 줬거나(``search_news_page``), 결과가 있는데
+                제목·링크·발행 시각을 하나도 읽지 못했다.
         """
         if not 1 <= limit <= MAX_START + MAX_DISPLAY - 1:
             raise ValueError(f"limit must be 1..{MAX_START + MAX_DISPLAY - 1} (got {limit})")
@@ -267,6 +271,11 @@ class NaverNewsScraper(BaseScraper):
             parsed = [
                 a for item in items if (a := self._parse_item(item, category, codes)) is not None
             ]
+            if items and not parsed:  # 형식 변경을 "검색 결과 없음"으로 넘기지 않는다
+                raise NaverAPIError(
+                    200, "",
+                    f"none of the {len(items)} items has a readable title, link and pubDate",
+                )
             for article in parsed:
                 if since_at is None or article.published_at >= since_at:
                     by_id.setdefault(article.id, article)
