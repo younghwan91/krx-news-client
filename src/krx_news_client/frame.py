@@ -57,7 +57,7 @@ def to_dataframe(items: Iterable[BaseModel]) -> pandas.DataFrame:
         import pandas as pd
     except ImportError as e:
         raise ImportError(
-            "to_dataframe needs pandas: pip install 'krx-news-client[pandas]'"
+            'to_dataframe needs pandas: pip install "krx-news-client[pandas]"'
         ) from e
     rows = [{k: _plain(v) for k, v in item.model_dump().items()} for item in items]
     if not rows:

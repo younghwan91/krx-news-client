@@ -468,7 +468,8 @@ async def _cmd_dart(args: argparse.Namespace, out: TextIO) -> int:
     for d in items:
         print(_disclosure_line(d, style), file=out)
     if not items:
-        print(style.dim("조건에 맞는 공시가 없습니다."), file=out)
+        hint = "" if args.corrections else " 정정 공시는 뺐습니다(--corrections 로 함께 봅니다)."
+        print(style.dim(f"조건에 맞는 공시가 없습니다.{hint}"), file=out)
     return 0
 
 
@@ -848,7 +849,7 @@ def build_parser() -> argparse.ArgumentParser:
     common(search, "search", csv_file=False)
 
     sub.add_parser("doctor", help="키·네트워크·선택 설치 점검 (키 값은 찍지 않음)")
-    sub.add_parser("mcp", help="AI 에이전트용 MCP 서버 실행 (pip install 'krx-news-client[mcp]')")
+    sub.add_parser("mcp", help='AI 에이전트용 MCP 서버 실행 (pip install "krx-news-client[mcp]")')
     return parser
 
 

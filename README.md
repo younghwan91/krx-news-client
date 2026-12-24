@@ -29,8 +29,10 @@
 
 ## 빠른 시작
 
+Python 3.11 이상이 필요합니다.
+
 ```bash
-pip install krx-news-client   # Python 3.11 이상
+pip install krx-news-client
 ```
 
 ```python
@@ -53,20 +55,20 @@ DART 공시·원문 조회(`get_disclosures`·`read_disclosure`·`find_company`)
 ```python
 from krx_news_client import get_disclosures, to_dataframe
 
-df = to_dataframe(get_disclosures(["삼성전자"], days=365))   # pip install 'krx-news-client[pandas]', KST 시간대 유지
+df = to_dataframe(get_disclosures(["삼성전자"], days=365))   # pip install "krx-news-client[pandas]", KST 시간대 유지
 ```
 
 폴링 루프나 백필에는 연결을 재사용하는 비동기 클래스(`DartScraper`·`YonhapScraper`·`NaverNewsScraper`)를 씁니다([예제 갤러리](docs/guide.md#예제-갤러리)).
 
 ## 터미널에서 바로
 
-설치 없이 한 줄로 실행합니다. 키가 없어도 연합뉴스 마켓+ 최신 기사가 나옵니다.
+설치 없이 한 줄로 실행합니다. 첫 줄은 키 없이 연합뉴스 마켓+ 최신 기사를 보여 주고, 둘째 줄은 관심 종목의 새 기사·공시가 뜰 때마다 한 줄씩 찍습니다.
 
 <img alt="krx-news watch 와 krx-news dart 의 실제 터미널 출력: 관심 종목의 연합뉴스 기사와 DART 공시, 자기주식 공시 목록" src="docs/images/cli-demo.png" width="100%">
 
 ```bash
-uvx krx-news-client                         # 연합뉴스 마켓+ 최신 기사 (키 없음)
-uvx krx-news-client watch -t 005930 000660  # 관심 종목의 새 기사·공시가 뜰 때마다 한 줄씩
+uvx krx-news-client
+uvx krx-news-client watch -t 005930 000660
 ```
 
 `pip install krx-news-client`(0.6.0 이상) 후에는 `krx-news`로 실행합니다. `krx-news dart -k 자기주식`(공시 필터), `krx-news doc 20261126000830`(원문), `krx-news search 삼성전자`(뉴스 검색), `krx-news doctor`(키·네트워크 점검) 외 `--since`·`--csv`·`--json` 옵션은 [가이드](docs/guide.md#터미널-cli)에 정리했습니다.
@@ -78,7 +80,7 @@ uvx krx-news-client watch -t 005930 000660  # 관심 종목의 새 기사·공�
 Claude·Cursor 같은 에이전트가 DART 공시를 찾고 **원문 본문까지 읽게** 하는 읽기 전용 MCP 서버가 들어 있습니다.
 
 ```bash
-claude mcp add krx-news -e DART_API_KEY=발급받은키 -- uvx --from 'krx-news-client[mcp]' krx-news-client-mcp
+claude mcp add krx-news -e DART_API_KEY=발급받은키 -- uvx --from "krx-news-client[mcp]" krx-news-client-mcp
 ```
 
 `recent_disclosures`·`read_disclosure` 도구와 `disclosure_briefing` 프롬프트를 제공하며, 약관상 AI 활용이 금지된 뉴스 소스는 넣지 않았습니다. Claude Desktop·Cursor·VS Code JSON 설정은 [가이드](docs/guide.md#ai-에이전트mcp-설정)를 참고하세요.
