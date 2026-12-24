@@ -22,7 +22,7 @@ from krx_news_client.models.schemas import Company, Disclosure, NewsArticle
 from krx_news_client.scrapers.dart import DartScraper
 from krx_news_client.scrapers.naver import NaverNewsScraper
 from krx_news_client.scrapers.toss import ticker_list
-from krx_news_client.scrapers.yonhap import DEFAULT_FEEDS, YonhapScraper
+from krx_news_client.scrapers.yonhap import DEFAULT_FEEDS, FEEDS, YonhapScraper
 from krx_news_client.settings import QUERY_LIMITS
 
 T = TypeVar("T")
@@ -119,6 +119,8 @@ def get_news(
     if limit is not None and limit < 1:  # 음수 슬라이스는 오래된 기사부터 조용히 버린다
         raise ValueError(f"limit must be positive, got {limit}")
     names = [feeds] if isinstance(feeds, str) else list(feeds)
+    if not names:  # 요청 없이 빈 목록을 돌려주면 "기사 없음"으로 읽힌다
+        raise ValueError(f"feeds is empty; choose from {sorted(FEEDS)}")
     wanted = {_news_code(t) for t in ticker_list(tickers)}  # 요청 전에 오타를 잡는다
 
     async def fetch() -> list[NewsArticle]:

@@ -109,15 +109,12 @@ class YonhapScraper(BaseScraper):
             id 중복을 뺀 기사들, ``published_at`` 내림차순.
 
         Raises:
-            ValueError: ``feeds`` 가 비었거나 ``FEEDS`` 에 없는 피드 이름이 있다(요청 전에
-                막는다).
+            ValueError: ``FEEDS`` 에 없는 피드 이름이 있다(요청 전에 막는다).
             YonhapFeedError: ``strict=True`` 이고 응답이 RSS 2.0 모양이 아니다.
             httpx.HTTPStatusError: ``strict=True`` 이고 HTTP 오류가 났다.
             httpx.RequestError: ``strict=True`` 이고 재시도 뒤에도 네트워크 오류가 났다.
         """
         names = list(feeds)
-        if not names:  # 요청 없이 빈 목록을 돌려주면 "기사 없음"으로 읽힌다
-            raise ValueError(f"feeds is empty; choose from {sorted(FEEDS)}")
         unknown = [name for name in names if name not in FEEDS]
         if unknown:
             raise ValueError(f"unknown Yonhap feed(s) {unknown}; choose from {sorted(FEEDS)}")

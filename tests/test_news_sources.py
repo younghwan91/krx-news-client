@@ -101,11 +101,11 @@ class TestYonhap:
     def test_ignores_external_entities(self):
         evil = (
             b'<?xml version="1.0"?><!DOCTYPE r [<!ENTITY x SYSTEM "file:///etc/passwd">]>'
-            b"<rss><channel><item><title>&x;</title><link>https://www.yna.co.kr/view/AKR1</link>"
+            b"<rss><channel><item><title>before &x;</title><link>https://www.yna.co.kr/view/AKR1</link>"
             b"<pubDate>Thu, 26 Nov 2026 19:49:41 +0900</pubDate></item></channel></rss>"
         )
         articles = YonhapScraper().parse_feed(evil, NewsCategory.MARKET)
-        assert all("root:" not in a.title for a in articles)
+        assert [a.title for a in articles] == ["before"]  # 기사는 읽되 엔티티는 펼치지 않는다
 
 
 class TestNaver:
