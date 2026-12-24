@@ -67,3 +67,6 @@ jobs:
 
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          # 파일 둘(wheel·sdist) 중 하나만 올라간 채 끊기면, 다시 돌렸을 때 나머지를 올린다.
+          skip-existing: true

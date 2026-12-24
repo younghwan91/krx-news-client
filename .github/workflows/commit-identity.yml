@@ -87,6 +87,10 @@ jobs:
 
           OWNERS=$(echo "$OWNER_NAMES" | sed 's/^ *//;s/ *$//' | grep -v '^$' | sort -u)
 
+          # 먼저 변수에 받는다. git log 가 실패하면 여기서 멈춘다 -- 커밋을 하나도 못 읽고
+          # "이상 없음"으로 통과하지 않게.
+          COMMITS=$(git log --format='%H|%an|%ae|%cn|%ce|%s' "$RANGE")
+
           BAD=0
           while IFS='|' read -r sha aname author cname committer subject; do
             [ -z "$sha" ] && continue
@@ -101,7 +105,7 @@ jobs:
                 BAD=1
               fi
             done
-          done < <(git log --format='%H|%an|%ae|%cn|%ce|%s' "$RANGE" 2>/dev/null || true)
+          done <<< "$COMMITS"
 
           if [ "$BAD" -eq 1 ]; then
             echo
