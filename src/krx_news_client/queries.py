@@ -14,7 +14,7 @@ from krx_news_client.companies import check_ticker, load_companies, looks_like_c
 from krx_news_client.models.payloads import DisclosureRow
 from krx_news_client.models.schemas import KST, Company, Disclosure
 from krx_news_client.scrapers.dart import DartScraper
-from krx_news_client.scrapers.toss import ticker_list
+from krx_news_client.scrapers.toss import is_stock_code, normalize_stock_code, ticker_list
 from krx_news_client.settings import QUERY_LIMITS
 
 # 아래 한도의 정의는 ``settings.QUERY_LIMITS`` 다. 모듈 상수는 하위호환 별칭이다.
@@ -37,6 +37,25 @@ _NAMES_NEED_KEY = (
 )
 
 MARKETS = {"kospi": "Y", "kosdaq": "K", "konex": "N", "etc": "E"}
+
+
+def stock_code(code: str) -> str:
+    """``005930``·``A005930`` → ``005930``. 그 밖의 형식은 ``ValueError``(조용한 0건 방지).
+
+    이 패키지 안에서는 쓰지 않지만, 라이브러리 사용자에게 열린 이름이라 남긴다.
+
+    Args:
+        code: 종목코드(``A`` 접두 허용).
+
+    Returns:
+        정규화한 6자리 영숫자 종목코드.
+
+    Raises:
+        ValueError: 정규화한 값이 숫자로 시작하는 6자리 영숫자가 아니다.
+    """
+    if not is_stock_code(code):
+        raise ValueError(f"ticker must be a 6-character KRX code like 005930, got {code!r}")
+    return normalize_stock_code(code).upper()
 
 
 def _collapse_spaces(text: str) -> str:
