@@ -158,9 +158,9 @@ async with TossScraper() as scraper:
 | `krx-news` (`news`) | 연합뉴스 섹션 최신 기사. `-t 005930`으로 종목만, `--json`으로 JSON. `-t 삼성전자`처럼 회사명은 `DART_API_KEY`가 있을 때 | 없음 |
 | `krx-news watch` | 새 기사(60초마다)·공시(5분마다)를 처음 본 것만 찍습니다. `--json`이면 한 줄에 JSON 하나(JSON Lines)로 찍어 `jq`나 봇에 바로 넘깁니다. `Ctrl+C`로 끝냅니다 | 공시는 `DART_API_KEY` |
 | `krx-news dart -k 자기주식` | 최근 공시를 종목·제목 키워드·시장으로 거릅니다. 정정 공시는 기본으로 뺍니다 | `DART_API_KEY` |
-| `krx-news dart -t 현대자동차 -d 365` | 한 종목의 1년치 공시. 종목을 주면 최대 10년까지 봅니다 | `DART_API_KEY` |
+| `krx-news dart -t 현대자동차 -d 365` | 한 종목의 1년치 공시. 종목을 주면 최대 10년까지 봅니다. 화면과 `--json`은 최신 30건까지라(`news`·`search`는 20건) 더 보려면 `-n 1000`처럼 늘립니다 | `DART_API_KEY` |
 | `krx-news dart -t 삼성전자 --since 2026-01-01` | 며칠인지 세는 대신 그 날짜부터 오늘(KST)까지 봅니다. `-d`와 같이 쓸 수 없고 기간 제한은 `-d`와 같습니다 | `DART_API_KEY` |
-| `krx-news dart -t 삼성전자 -d 365 --csv 삼성전자.csv` | 결과를 엑셀에서 바로 열리는 CSV로 저장합니다(`news`도 됩니다). `=`·`-` 등으로 시작하는 칸은 수식으로 실행되지 않게 앞에 `'`를 붙입니다 | `DART_API_KEY` |
+| `krx-news dart -t 삼성전자 -d 365 --csv 삼성전자.csv` | 결과를 엑셀에서 바로 열리는 CSV로 저장합니다(`news`도 됩니다). `-n`을 주지 않으면 전부 저장합니다. `=`·`-` 등으로 시작하는 칸은 수식으로 실행되지 않게 앞에 `'`를 붙입니다 | `DART_API_KEY` |
 | `krx-news doc 20261126000830` | 접수번호의 공시 원문을 태그 걷어낸 텍스트로 | `DART_API_KEY` |
 | `krx-news search 삼성전자` | 네이버 뉴스 검색, 원문 링크와 함께 | `NAVER_CLIENT_ID`·`_SECRET` |
 | `krx-news doctor` | 키·네트워크·선택 설치를 점검하고, 빠진 키는 발급처와 OS에 맞는 설정 명령(Windows는 PowerShell)을 보여 줍니다. 키 값은 찍지 않습니다 | 없음 |
@@ -297,8 +297,8 @@ prompt = f"다음 공시를 세 줄로 요약해 줘.\n\n# {d.title}\n\n{doc.tex
 
 | 환경 변수 | 쓰는 곳 | 없을 때 |
 |---|---|---|
-| `DART_API_KEY` | 공시 목록·원문, 회사명 검색 | 발급 방법을 담은 `ValueError` |
-| `DART_API_KEY_2`, `DART_API_KEY_3` | 예비 키. 일일 한도(키당 2만 건)를 다 쓰면 다음 키로 넘어갑니다 | 첫 키만 씁니다 |
+| `DART_API_KEY` | 공시 목록·원문, 회사명 검색 | `_2`·`_3`도 없으면 발급 방법을 담은 `ValueError` |
+| `DART_API_KEY_2`, `DART_API_KEY_3` | 추가 키. 요청마다 모든 키를 번갈아 쓰고, 일일 한도(키당 2만 건)를 다 쓴 키는 건너뜁니다 | 있는 키만 씁니다 |
 | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | 네이버 뉴스 검색 | `NaverKeyMissingError` |
 | `NO_COLOR` | CLI 출력의 색을 끕니다 | 터미널이면 색을 씁니다 |
 
@@ -312,7 +312,7 @@ prompt = f"다음 공시를 세 줄로 요약해 줘.\n\n# {d.title}\n\n{doc.tex
 | `search_news(limit=…)` | 100 | 네이버 검색 최대 건수(1~1,099) |
 | `read_disclosure(max_chars=…)` | 8000 | 원문을 이 글자 수에서 자릅니다 |
 | `Deduplicator(max_size=…)` | 50,000 | 폴링 중복 제거가 기억하는 최대 건수 |
-| 스크레이퍼 클래스의 `timeout`·`max_retries` | 15초·3회 | 429·5xx만 재시도합니다. `min_delay`·`max_delay`는 요청 사이 대기(연합뉴스 0.5~1초) |
+| 스크레이퍼 클래스의 `timeout`·`max_retries` | 15초·3회 | 429·5xx와 연결 오류·타임아웃을 재시도합니다. 다른 4xx는 바로 실패합니다. `min_delay`·`max_delay`는 요청 사이 대기(연합뉴스 0.5~1초) |
 
 라이브러리는 디스크에 아무것도 쓰지 않습니다. DART 회사 목록만 프로세스 메모리에 하루 동안 둡니다.
 
@@ -357,10 +357,10 @@ prompt = f"다음 공시를 세 줄로 요약해 줘.\n\n# {d.title}\n\n{doc.tex
 | `author` | 작성자·언론사 |
 | `published_at` | 발행 시각 (KST, tz 포함) |
 | `collected_at` | 수집 시각 |
-| `news_id` | 토스 기사 ID |
+| `news_id` | 소스의 기사 ID (연합뉴스·토스) |
 | `nation` | 기사 대상 시장 (`KR`/`US`) |
 | `sentiment` | 토스 감성 라벨 (상세 조회 시) |
-| `original_url` | 언론사 원문 URL (상세 조회 시) |
+| `original_url` | 언론사 원문 URL (연합뉴스·네이버, 토스는 상세 조회 시) |
 
 `Disclosure`는 `id`·`source`·`title`·`url`·`published_at`·`collected_at`은 같고, `category`·`content`·`summary`·`tickers`·`author`는 없는 대신 다음이 있다.
 
@@ -416,7 +416,7 @@ flowchart LR
     Base --> TossAPI
 ```
 
-`BaseScraper`가 재시도(429·5xx만)·429 백오프 등 공통 처리를 맡고, 각 스크레이퍼는 매체 응답을 파싱해 정규화된 스키마로 바꾸는 일만 한다.
+`BaseScraper`가 재시도(429·5xx·연결 오류)·429 백오프 등 공통 처리를 맡고, 각 스크레이퍼는 매체 응답을 파싱해 정규화된 스키마로 바꾸는 일만 한다.
 
 ## 구조와 개발
 

@@ -144,7 +144,7 @@ sequenceDiagram
 ```
 
 - 날짜 범위는 KST 로 계산한다: `bgn_de = 오늘(KST) − days` (queries.py:105-107).
-- `recent_disclosures` 는 기본이 엄격(`strict=True`)이라 DART 오류·HTTP 오류를 그대로 올린다. `scrape_disclosures(strict=True)` 를 거친다(#44). `scrape_disclosures` 의 기본값은 폴링용 관용이다. 한도 소진(`DartQuotaExceededError`)이 아닌 오류는 로그로 남기고, 그때까지 모은 것을 돌려준다. `krx-news watch` 만 `strict=False` 로 부른다.
+- `recent_disclosures` 는 기본이 엄격(`strict=True`)이라 DART 오류·HTTP 오류를 그대로 올린다. `scrape_disclosures(strict=True)` 를 거친다(#44). `scrape_disclosures` 의 기본값은 폴링용 관용이다. 한도 소진(`DartQuotaExceededError`)이 아닌 오류는 로그로 남기고, 그때까지 모은 것을 돌려준다. `krx-news watch` 는 엄격하게 부르고 오류를 직접 받아, stderr 에 한 줄 알린 뒤 다음 주기에 다시 시도한다.
 
 ### 5.2 나머지 진입점
 
@@ -152,9 +152,9 @@ sequenceDiagram
 |---|---|
 | `get_news(feeds, tickers, limit)` | `YonhapScraper.scrape_news(names, strict=True)` (yonhap.py:93) → 피드마다 `GET https://www.yna.co.kr/rss/{feed}.xml` → `parse_feed` (lxml, 형식 오류는 `YonhapFeedError`) → 피드 간 `id` 중복 제거, 최신순 (yonhap.py:116-118) → 종목 교집합 필터, limit (easy.py:66-67) |
 | `search_news(query, limit, since, tickers)` | `NaverNewsScraper.from_env()` (키 없으면 `NaverKeyMissingError`) → `search_news` 가 `start ≤ 1000` 동안 `GET /v1/search/news.json` 반복 (naver.py:163-213) → 짧은 페이지·`since` 이전 페이지에서 멈춤 → `id` 중복 제거 |
-| `read_disclosure(rcept_no, max_chars)` | `queries.disclosure_text` 가 14자리·`max_chars ≥ 1` 검증 (queries.py:139-142) → `fetch_document` → `GET /api/document.xml` zip → `_unzip_document` (utf-8→cp949 디코드, BeautifulSoup 로 태그 제거) → 파일별 `## 이름` 으로 이어 붙이고 `max_chars` 에서 자른다 (queries.py:146-150) |
+| `read_disclosure(rcept_no, max_chars)` | `queries.disclosure_text` 가 14자리·`max_chars ≥ 1` 검증 (queries.py:139-142) → `fetch_document` → `GET /api/document.xml` zip → `_unzip_document` (utf-8→cp949 디코드, lxml 파서로 글만 모음) → 파일별 `## 이름` 으로 이어 붙이고 `max_chars` 에서 자른다 (queries.py:146-150) |
 | `find_company(name_or_code)` | `load_companies` (캐시) → `CompanyDirectory.resolve` (companies.py:80). 같은 이름이 여럿이면 최신 `modify_date`, 동률이면 후보를 담은 `ValueError` |
-| `krx-news watch` | 간격 하한 검사(뉴스 30초, 공시 120초, cli.py:46-48) → `_codes` 로 `-t` 해석 → 루프: 연합뉴스(non-strict) + 공시 주기가 되면 `recent_disclosures(days=0)` → `Deduplicator.filter_new` → `(published_at, rcept_no)` 정렬 출력 (cli.py:225-287) |
+| `krx-news watch` | 간격 하한 검사(뉴스 30초, 공시 120초, cli.py:46-48) → `_codes` 로 `-t` 해석 → 루프: 연합뉴스(실패한 섹션은 건너뜀) + 공시 주기가 되면 `recent_disclosures(days=0)` → `Deduplicator.filter_new` → `(published_at, rcept_no)` 정렬 출력 (cli.py:225-287) |
 | `krx-news dart --csv FILE` | `--csv` 이면 limit 기본값을 적용하지 않는다 (cli.py:395) → `recent_disclosures` → `disclosure_row` → `utf-8-sig` CSV (cli.py:125-134) |
 | `krx-news doctor` | `run_doctor` (doctor.py:140): 연합뉴스 피드 1회, DART `list.json` 오늘 1페이지, 네이버(키가 있을 때만) 1회, pandas·mcp 설치 여부. 키 값은 찍지 않는다. 켜 둔 것이 실패할 때만 종료 코드 1 |
 | MCP `recent_disclosures` | `expected_errors` 가 `ValueError`·`DartAPIError`·`DartQuotaExceededError` 를 `ToolError` 로 바꾼다 (mcp_server.py:77-90) → `queries.recent_disclosures(limit=30 기본)` → `disclosure_row` dict 목록 |
@@ -222,7 +222,7 @@ CI 는 환경 변수·시크릿을 쓰지 않는다. 테스트는 `mocked_source
 | `ValueError` | — | 요청 전 인자 검증 실패, 회사명 해석 실패(후보 포함) |
 | `httpx.HTTPStatusError`·`RequestError` | — | 재시도 후에도 실패한 전송 오류(키 마스킹됨) |
 
-CLI 종료 코드 (cli.py:399-409): 130 Ctrl+C, 2 `ValueError` 계열, 1 DART·네이버 API 오류. `YonhapFeedError` 는 `ValueError` 하위라 2 로 끝난다.
+CLI 종료 코드 (cli.py:399-409): 130 Ctrl+C, 1 외부 서비스 실패(DART·네이버·연합뉴스·HTTP)·출력 실패·`dart`/`doc` 의 DART 키 없음, 2 그 밖의 `ValueError`(잘못된 인자 등).
 
 ## 11. CI/CD
 

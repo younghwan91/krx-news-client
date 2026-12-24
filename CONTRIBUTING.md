@@ -4,7 +4,8 @@ krx-news-client 에 관심 가져 주셔서 감사합니다. 버그 제보, 문�
 처음이라면 [good first issue](https://github.com/younghwan91/krx-news-client/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) 목록에서 시작하세요.
 
 > English: PRs and issues in English are welcome. Short version: `uv run --extra dev pytest tests/ -q` and
-> `uv run --extra dev ruff check src tests` must pass; use English Conventional Commits; open a PR from a branch.
+> `uv run --extra dev ruff check src tests` must pass; use English Conventional Commits; branch from `develop` and open the PR
+> against `develop`.
 
 ## 개발 환경
 
@@ -35,7 +36,7 @@ uv run --extra dev --with mypy mypy        # 설정은 pyproject.toml [tool.mypy
 
 ## 커밋과 PR
 
-1. `main` 에서 브랜치를 만듭니다(`feat/…`, `fix/…`, `docs/…`).
+1. `develop` 에서 브랜치를 만들고(`feat/…`, `fix/…`, `docs/…`) PR 도 `develop` 으로 보냅니다. `main` 은 릴리스만 받습니다.
 2. 커밋 메시지는 **영어 [Conventional Commits](https://www.conventionalcommits.org/)** 입니다(`fix(toss): handle empty page`). 본문에는 왜 바꿨는지 적어 주세요.
 3. 새 동작에는 테스트를 붙이고 위 두 명령이 통과하는지 확인한 뒤 PR 을 엽니다. 작고 한 가지 일만 하는 PR 이 빨리 머지됩니다.
 4. CI(ruff·mypy·pytest 3.11~3.13)가 통과해야 머지됩니다. 버전(`pyproject.toml`)과 태그는 메인테이너가 정합니다.

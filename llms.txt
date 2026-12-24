@@ -23,9 +23,9 @@ Rules for writing code against this library:
 
 ## Docs
 
-- [README (한국어)](https://raw.githubusercontent.com/younghwan91/krx-news-client/main/README.md): quick start, example gallery (watch-list alerts, keyless breaking news, company news search, news plus filings, filing text as LLM input), news-source terms, Toss caveats
+- [README (한국어)](https://raw.githubusercontent.com/younghwan91/krx-news-client/main/README.md): quick start, sync functions, CLI and MCP setup, news-source terms
 - [README (English)](https://raw.githubusercontent.com/younghwan91/krx-news-client/main/README.en.md): the same, in English
-- [Guide (한국어)](https://raw.githubusercontent.com/younghwan91/krx-news-client/main/docs/guide.md): detailed usage, design background, Toss API caveats, response fields, structure
+- [Guide (한국어)](https://raw.githubusercontent.com/younghwan91/krx-news-client/main/docs/guide.md): detailed usage, example gallery (watch-list alerts, keyless breaking news, company news search, news plus filings, filing text as LLM input), design background, Toss API caveats, response fields, structure
 - [Guide (English)](https://raw.githubusercontent.com/younghwan91/krx-news-client/main/docs/guide.en.md): the same, in English
 - [Comparison with other approaches](https://raw.githubusercontent.com/younghwan91/krx-news-client/main/docs/comparison.md): direct OpenDART calls, Naver, pykrx and FinanceDataReader: scope and code side by side
 - [DART filing title glossary (English)](https://raw.githubusercontent.com/younghwan91/krx-news-client/main/docs/glossary.en.md): Korean title keywords to pass as `keyword` (e.g. buyback = 자기주식, rights offering = 유상증자), with English meanings and the correction markers

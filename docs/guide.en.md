@@ -158,9 +158,9 @@ After `pip install krx-news-client` (0.6.0 or later), run `krx-news` directly in
 | `krx-news` (`news`) | Latest Yonhap section articles. `-t 005930` for one stock, `--json` for JSON. Company names such as `-t 삼성전자` need `DART_API_KEY` | none |
 | `krx-news watch` | Prints only unseen articles (every 60 s) and filings (every 5 min). `--json` prints one JSON object per line (JSON Lines) to pipe into `jq` or a bot. `Ctrl+C` to stop | filings need `DART_API_KEY` |
 | `krx-news dart -k 자기주식` | Recent filings by stock, title keyword or market. Correction filings are left out by default | `DART_API_KEY` |
-| `krx-news dart -t 현대자동차 -d 365` | One company's filings for a year; up to 10 years with tickers | `DART_API_KEY` |
+| `krx-news dart -t 현대자동차 -d 365` | One company's filings for a year; up to 10 years with tickers. The screen and `--json` show the newest 30 (`news`, `search`: 20); raise it with e.g. `-n 1000` | `DART_API_KEY` |
 | `krx-news dart -t 삼성전자 --since 2026-01-01` | From that date to today (KST), so you don't have to count days. Can't be combined with `-d`; the same range limits apply | `DART_API_KEY` |
-| `krx-news dart -t 삼성전자 -d 365 --csv 삼성전자.csv` | Saves the result as a CSV that opens in Excel as is (`news` too). Cells starting with `=`, `-` and the like get a leading `'` so Excel does not run them as formulas | `DART_API_KEY` |
+| `krx-news dart -t 삼성전자 -d 365 --csv 삼성전자.csv` | Saves the result as a CSV that opens in Excel as is (`news` too). Without `-n` it saves every row. Cells starting with `=`, `-` and the like get a leading `'` so Excel does not run them as formulas | `DART_API_KEY` |
 | `krx-news doc 20261126000830` | The filing document for a receipt number, as plain text | `DART_API_KEY` |
 | `krx-news search 삼성전자` | Naver news search, with source links | `NAVER_CLIENT_ID`, `_SECRET` |
 | `krx-news doctor` | Checks keys, network and optional installs; for a missing key it shows where to get it and the command for your OS (PowerShell on Windows). Never prints key values | none |
@@ -297,8 +297,8 @@ Keys come from environment variables. To pass one in code, use `get_disclosures(
 
 | Variable | Used for | When missing |
 |---|---|---|
-| `DART_API_KEY` | Filing lists and text, company-name lookup | `ValueError` explaining how to get a key |
-| `DART_API_KEY_2`, `DART_API_KEY_3` | Backup keys; used once a key's daily quota (20,000 calls) runs out | Only the first key is used |
+| `DART_API_KEY` | Filing lists and text, company-name lookup | `ValueError` explaining how to get a key, unless `_2` or `_3` is set |
+| `DART_API_KEY_2`, `DART_API_KEY_3` | Extra keys. Requests rotate across all keys and skip one that has used its daily quota (20,000 calls) | Only the keys you set are used |
 | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | Naver news search | `NaverKeyMissingError` |
 | `NO_COLOR` | Turns off CLI colours | Colours on a terminal |
 
@@ -312,7 +312,7 @@ Values you are most likely to change:
 | `search_news(limit=…)` | 100 | Maximum Naver results (1–1,099) |
 | `read_disclosure(max_chars=…)` | 8000 | The filing text is cut at this many characters |
 | `Deduplicator(max_size=…)` | 50,000 | How many keys the polling dedup remembers |
-| Scraper class `timeout`, `max_retries` | 15 s, 3 | Only 429 and 5xx are retried. `min_delay`/`max_delay` is the pause between requests (Yonhap 0.5–1 s) |
+| Scraper class `timeout`, `max_retries` | 15 s, 3 | 429, 5xx, connection errors and timeouts are retried; other 4xx fail at once. `min_delay`/`max_delay` is the pause between requests (Yonhap 0.5–1 s) |
 
 The library writes nothing to disk. Only the DART company list is kept in process memory, for a day.
 
@@ -357,10 +357,10 @@ Request throttling defaults to 0.5–1.5s random jitter for Toss (`BaseScraper` 
 | `author` | Author / publisher |
 | `published_at` | Publication timestamp (tz-aware KST) |
 | `collected_at` | Collection timestamp |
-| `news_id` | Toss article ID |
+| `news_id` | Article ID at the source (Yonhap, Toss) |
 | `nation` | Target market (`KR` / `US`) |
 | `sentiment` | Toss sentiment label (on detail fetch) |
-| `original_url` | Original publisher URL (on detail fetch) |
+| `original_url` | Original publisher URL (Yonhap, Naver; Toss on detail fetch) |
 
 `Disclosure` shares `id`, `source`, `title`, `url`, `published_at`, and `collected_at`, omits `category`, `content`, `summary`, `tickers`, and `author`, and adds:
 
@@ -416,7 +416,7 @@ flowchart LR
     Base --> TossAPI
 ```
 
-`BaseScraper` handles shared transport concerns (retries on 429/5xx only, 429 backoff), while each scraper only parses source responses into normalized schemas.
+`BaseScraper` handles shared transport concerns (retries on 429, 5xx and connection errors, 429 backoff), while each scraper only parses source responses into normalized schemas.
 
 ## Layout and Development
 

@@ -10,11 +10,11 @@ There are several ways to get Korean stock news and disclosures from code. This 
 |---|---|---|---|---|---|
 | Disclosure list | ✅ official API | — | — | — | ✅ wraps OpenDART |
 | Disclosure document | ✅ `document.xml` (zip) | — | — | — | ✅ unzipped, plus plain text |
-| News headline/summary | — | ✅ Search API (keyword) | — | — | ✅ Toss Securities feed |
-| Full article body | — | Search API returns a summary | — | — | ✅ Toss article detail |
-| News by ticker | — | keyword search | — | — | ✅ per-ticker news paging |
+| News headline/summary | — | ✅ Search API (keyword) | — | — | ✅ Yonhap RSS, Naver Search API |
+| Full article body | — | Search API returns a summary | — | — | — (Toss only, blocked since about 2026-10-30) |
+| News by ticker | — | keyword search | — | — | Naver by company name; Yonhap filtered by its `name[005930]` tags |
 | Prices, market cap, PER/PBR | — | — | ✅ | ✅ | — (out of scope) |
-| Key/account | API key | Search API: Client ID/Secret | some APIs need a KRX member account | depends on source | API key for DART only |
+| Key/account | API key | Search API: Client ID/Secret | some APIs need a KRX member account | depends on source | DART API key; Naver Client ID/Secret; none for Yonhap |
 | Returns | raw JSON | raw JSON | pandas DataFrame | pandas DataFrame | Pydantic models |
 
 In short, pykrx and FinanceDataReader are **price and indicator** tools, and OpenDART and the Naver Search API are **source APIs**. krx-news-client sits between them as a **thin client that puts disclosures and news into the same models**. For prices or financials, use pykrx, FinanceDataReader or [krx-fundamentals-client](https://github.com/younghwan91/krx-fundamentals-client) alongside it.
@@ -38,7 +38,7 @@ Sources: [OpenDART disclosure search guide](https://opendart.fss.or.kr/guide/det
 - `fetch_document` unzips the document and returns the markup plus tag-free text.
 - Correction flag (`is_correction`), de-duplication by receipt number (`Deduplicator`), and API-key masking in logs.
 
-**When calling it directly is better**: when you need APIs beyond disclosure search (financial statements, ownership disclosures), or want to search one company by `corp_code`. krx-news-client covers disclosure search and documents only, and per-ticker disclosures are fetched market-wide then filtered by `ticker`.
+**When calling it directly is better**: when you need APIs beyond disclosure search (financial statements, ownership disclosures). krx-news-client covers disclosure search and documents only. Up to 10 tickers are searched per company (`corp_code`); for more, the whole market is fetched and filtered.
 
 ### Code: one day of disclosures
 
@@ -83,7 +83,7 @@ There are two ways to get news from Naver.
 
 **Scraping Naver Finance pages** is not an official API. Checked 2026-11-26: both `finance.naver.com/robots.txt` and `m.stock.naver.com/robots.txt` have `Disallow: /` for general crawlers, and the once-common per-ticker news list path (`/item/news_news.naver`) returned HTTP 410. Parsers also need fixing whenever the HTML changes.
 
-**Difference from krx-news-client**: krx-news-client does not use Naver. News comes from Toss Securities, which tags each article with tickers (`stockCodes`), so news can be looked up by ticker directly, and the article detail gives the full body, summary sentences, a sentiment label and the publisher's URL. Toss is, however, an **unofficial internal API** and can break without notice (see "Limits" below).
+**Difference from krx-news-client**: krx-news-client wraps the Naver Search API and Yonhap RSS and returns both as `NewsArticle`. It handles paging, `since`, tag removal and KST timestamps. It does not scrape Naver Finance pages. Toss Securities, which tagged news with tickers, is blocked at present (see "Limits" below).
 
 ## pykrx
 
