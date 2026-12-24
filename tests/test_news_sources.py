@@ -195,6 +195,16 @@ class TestNaver:
             with pytest.raises(ValueError, match=match):
                 await scraper.search_news_page("코스피", **kwargs)
 
+    async def test_results_are_sorted_newest_first(self, httpx_mock):
+        # 네이버가 순서를 어겨도(검색어를 합쳐도) 최신순이어야 한다. 픽스처를 뒤집어 준다.
+        httpx_mock.add_response(
+            url=NAVER_URL, json={**NAVER_JSON, "items": NAVER_JSON["items"][::-1]}
+        )
+        async with NaverNewsScraper("id", "secret") as scraper:
+            found = await scraper.search_news("코스피")
+        times = [a.published_at for a in found]
+        assert len(set(times)) > 1 and times == sorted(times, reverse=True)
+
     async def test_auth_error_points_to_key_registration(self, httpx_mock):
         httpx_mock.add_response(
             url=NAVER_URL, status_code=401,

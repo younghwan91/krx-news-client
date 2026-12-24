@@ -41,6 +41,9 @@ find_company("현대자동차")                                         # Compan
 
 df = to_dataframe(get_disclosures(["삼성전자"], days=365))          # pip install 'krx-news-client[pandas]'
 df.to_csv("samsung.csv", encoding="utf-8-sig")                     # BOM so Excel reads Korean correctly
+
+import pandas as pd  # reading back: without dtype, 005930 becomes 5930
+pd.read_csv("samsung.csv", dtype={"ticker": str, "corp_code": str, "rcept_no": str}, parse_dates=["published_at"])
 ```
 
 Each call opens a fresh connection; use the async classes below for polling loops or backfills. Time columns from `to_dataframe` keep the KST time zone; making them naive shifts them by nine hours in a database.

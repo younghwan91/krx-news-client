@@ -17,6 +17,11 @@
 - **토스 응답 모양이 바뀌면 조용히 넘기지 않는다.** `scrape_news(strict=True)` 는 `result.news` 가 없으면,
   `fetch_article_detail` 은 발행 시각을 읽을 수 없으면 `TossResponseError` 를 올린다. 예전에는 각각 0건과
   지금 시각을 돌려줬다.
+- **`NewsArticle`·`Disclosure` 가 시간대 없는 시각을 받지 않는다.** `published_at`·`collected_at` 에 naive 값을 넣으면
+  pydantic `ValidationError` 다. KST 인지 UTC 인지 알 수 없어 9시간 밀린 시각이 조용히 섞이던 길을 막는다. 시간대가
+  있는 값은 같은 순간의 KST 로 바꾼다. 직접 모델을 만드는 코드는 `tzinfo=KST` 를 붙인다.
+- **`Deduplicator` 는 `max_size` 보다 큰 묶음이 오면 그 묶음까지 기억한다.** 지금까지는 넘친 항목이 폴링마다 새것으로
+  나왔다.
 
 ### Fixed
 
@@ -38,6 +43,9 @@
   오류(종료 코드 1)다.
 - **`get_news(limit=0)`·`news -n -1`·`get_news([])` 는 `ValueError` 다.** 음수는 오래된 기사를 조용히 버렸다.
 - **`krx-news doctor` 가 네이버 키 둘 중 하나만 있으면 빠진 변수 이름을 알린다.**
+- **`to_dataframe` 의 시각 열이 언제나 KST datetime 이다.** JSON 에서 되읽은 항목이 섞이거나 결과가 0건이면 `object`
+  열이 돼 `.dt` 가 실패했다.
+- **`examples/stock_alert.py` 가 한 기사에 맞는 종목을 모두 알린다.** 첫 종목만 알리고 나머지는 버렸다.
 
 ### Security
 

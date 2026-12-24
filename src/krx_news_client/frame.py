@@ -7,10 +7,13 @@ DB 의 ``timestamptz`` 에서 9시간 밀린다(``models.schemas._now_kst`` 주�
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
+
+from krx_news_client.models.schemas import KST
 
 if TYPE_CHECKING:  # pragma: no cover
     import pandas
@@ -44,7 +47,8 @@ def to_dataframe(items: Iterable[BaseModel]) -> pandas.DataFrame:
 
     Returns:
         한 항목이 한 행인 DataFrame. ``LEAD_COLUMNS`` 중 있는 열을 앞에, 나머지는 모델 필드
-        순서. 비었으면 ``EMPTY_COLUMNS`` 열만 있는 빈 DataFrame. 시각 열은 KST tz 를 지닌다.
+        순서. 비었으면 ``EMPTY_COLUMNS`` 열만 있는 빈 DataFrame. 시각 열은 비었을 때도 KST tz 를
+        지닌다.
 
     Raises:
         ImportError: pandas 가 설치되지 않았다(``krx-news-client[pandas]`` 안내).
@@ -57,7 +61,9 @@ def to_dataframe(items: Iterable[BaseModel]) -> pandas.DataFrame:
         ) from e
     rows = [{k: _plain(v) for k, v in item.model_dump().items()} for item in items]
     if not rows:
-        return pd.DataFrame(columns=list(EMPTY_COLUMNS))
+        # 결과가 0건이어도 ``df["published_at"].dt`` 같은 코드가 그대로 돌게 열 타입을 맞춘다.
+        times = pd.Series([datetime.now(tz=KST)]).iloc[:0]
+        return pd.DataFrame({"published_at": times}, columns=list(EMPTY_COLUMNS))
     columns = list(dict.fromkeys(key for row in rows for key in row))
     lead = [c for c in LEAD_COLUMNS if c in columns]
     return pd.DataFrame(rows, columns=lead + [c for c in columns if c not in lead])

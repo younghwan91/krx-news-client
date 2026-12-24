@@ -57,7 +57,6 @@ def check_once(
         for item in watchlist:
             if matches(article, item):
                 alerts.append((item.name, article))
-                break
     return alerts
 
 

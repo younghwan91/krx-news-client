@@ -114,17 +114,29 @@ def _span_days(call: dict) -> int:
 
 
 class TestDeduplicatorEdges:
+    def test_batch_larger_than_max_size_is_not_new_again(self):
+        dedup = Deduplicator(key=lambda x: x, max_size=3)
+        assert dedup.filter_new([1, 2, 3, 4, 5]) == [1, 2, 3, 4, 5]
+        assert dedup.filter_new([1, 2, 3, 4, 5]) == []
+        dedup.filter_new([6])  # 작은 묶음이 오면 max_size 로 돌아간다
+        assert len(dedup) == 3 and 6 in dedup
+
+    def test_mark_seen_remembers_a_batch_larger_than_max_size(self):
+        dedup = Deduplicator(key=lambda x: x, max_size=2)
+        dedup.mark_seen([1, 2, 3])
+        assert dedup.filter_new([1, 2, 3]) == []
+
     def test_max_size_one_keeps_only_the_latest_key(self):
         dedup = Deduplicator(key=lambda x: x, max_size=1)
-        # 한 번의 호출 안에서는 모두 새것으로 넘기고, 자르기는 끝에서 한다(dedup.py:66).
-        assert dedup.filter_new([1, 2]) == [1, 2]
+        assert dedup.filter_new([1]) == [1] and dedup.filter_new([2]) == [2]
         assert len(dedup) == 1
         assert 2 in dedup and 1 not in dedup
 
-    def test_max_size_one_rehit_moves_key_to_end_before_trim(self):
-        dedup = Deduplicator(key=lambda x: x, max_size=1)
-        # 1 이 다시 오면 최근으로 옮겨지고(dedup.py:62), 끝에서 가장 오래된 2 가 빠진다.
+    def test_rehit_moves_key_to_end_before_trim(self):
+        dedup = Deduplicator(key=lambda x: x, max_size=2)
+        # 1 이 다시 오면 최근으로 옮겨지고, 다음 묶음에서 가장 오래된 2 가 빠진다.
         assert dedup.filter_new([1, 2, 1]) == [1, 2]
+        assert dedup.filter_new([3]) == [3]
         assert 1 in dedup and 2 not in dedup
 
     def test_seen_again_is_refreshed_and_survives_eviction(self):
