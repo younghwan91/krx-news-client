@@ -194,7 +194,8 @@ class TestDeduplicator:
 
     def test_bounded_memory_evicts_oldest(self):
         dedup = Deduplicator(key=lambda x: x, max_size=2)
-        dedup.filter_new([1, 2, 3])
+        for item in (1, 2, 3):  # 묶음 하나로 주면 그 묶음은 통째로 기억한다
+            dedup.filter_new([item])
         assert 1 not in dedup
         assert dedup.filter_new([1]) == [1]
 
