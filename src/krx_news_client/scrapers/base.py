@@ -63,7 +63,7 @@ def make_article_id(source: str, url: str) -> str:
     Returns:
         ``"{source}:{URL 의 md5 앞 12자리}"`` 형식의 ID.
     """
-    url_hash = hashlib.md5(url.encode()).hexdigest()[:12]
+    url_hash = hashlib.md5(url.encode(), usedforsecurity=False).hexdigest()[:12]
     return f"{source}:{url_hash}"
 
 

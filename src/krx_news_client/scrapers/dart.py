@@ -433,7 +433,7 @@ class DartScraper(BaseScraper):
             api_key: 단일 키(문자열) 또는 여러 키(로테이션용 시퀀스). 여러 키는
                 일 20,000건 한도를 넘겨야 하는 대량 백필에 필요하다 -- scalp-it이
                 10년치 공시 수집에 키 3개를 로테이션하던 로직을 여기로 옮겼다.
-                빈 키는 버린다.
+                앞뒤 공백은 자르고 빈 키는 버린다.
         """
         super().__init__()
         # 키는 URL 쿼리로만 보낼 수 있어 httpx 의 ``HTTP Request:`` INFO 로그에 그대로
@@ -441,7 +441,7 @@ class DartScraper(BaseScraper):
         # (import 시가 아니라 여기서 -- 라이브러리를 import 만 한 코드의 로깅을 바꾸지 않는다.)
         install_log_masking()
         keys = [api_key] if isinstance(api_key, str) else [str(k) for k in api_key]
-        self.api_keys: list[str] = [k for k in keys if k]
+        self.api_keys: list[str] = [k.strip() for k in keys if k.strip()]
         #: 단일 키만 쓰던 기존 호출부와의 하위호환(``self.api_key`` 참조).
         self.api_key = self.api_keys[0] if self.api_keys else ""
         self._key_cursor = 0

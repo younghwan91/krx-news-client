@@ -5,29 +5,65 @@ on:
     tags:
       - "v*"
 
+# 검증·빌드와 업로드를 나눈다. PyPI 신원(id-token)은 업로드 잡에만 주고, 그 잡은 이미 검증한
+# dist/ 를 올리기만 한다. 액션은 움직이는 태그가 아니라 커밋 SHA 로 고정한다.
+permissions:
+  # id-token 만 적으면 나머지 스코프가 전부 none 이 된다.
+  # 그러면 GITHUB_TOKEN 이 레포를 못 읽어 checkout 이
+  # "remote: Repository not found" 로 죽는다 (레포가 비공개일 때).
+  contents: read
+
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-latest
-    environment: release
-    permissions:
-      # id-token 만 적으면 나머지 스코프가 전부 none 이 된다.
-      # 그러면 GITHUB_TOKEN 이 레포를 못 읽어 checkout 이
-      # "remote: Repository not found" 로 죽는다 (레포가 비공개일 때).
-      contents: read
-      id-token: write
-
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
 
-      - name: Install build
-        run: pip install build
+      - name: 태그가 pyproject.toml 버전과 같고 main 에 있는지 확인
+        run: |
+          version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::태그 $GITHUB_REF_NAME 와 pyproject.toml 버전 $version 이 다르다"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME 의 커밋이 main 에 없다"
+            exit 1
+          fi
+
+      - name: Test
+        run: |
+          pip install -e ".[dev]"
+          pytest tests/ -q
 
       - name: Build
-        run: python -m build
+        run: |
+          pip install build
+          python -m build
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: dist
+          path: dist/
 
       - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
