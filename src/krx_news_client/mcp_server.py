@@ -186,8 +186,6 @@ def build_server(
 
         return wrapper
 
-    @server.tool(name="recent_disclosures", title="최근 DART 공시 찾기", annotations=read_only)
-    @expected_errors
     async def recent_disclosures_tool(
         ticker: str | None = None,
         keyword: str | None = None,
@@ -195,7 +193,7 @@ def build_server(
         market: str | None = None,
         include_corrections: bool = False,
         limit: int = 30,
-    ) -> Annotated[CallToolResult, list[dict[str, Any]]]:
+    ) -> CallToolResult:
         """Recent Korean DART filings (공시), newest first.
 
         Args:
@@ -250,6 +248,16 @@ def build_server(
             content=[TextContent(type="text", text=text) for text in texts],
             structured_content={"result": rows},
         )
+
+    # SDK 는 반환 타입으로 결과 스키마를 만든다. 이 모듈의 표기는 문자열로 남고(annotations)
+    # CallToolResult 는 이 함수 안에서만 import 하므로, SDK 가 이름을 찾지 못한다. 실제 타입을
+    # 넣어 등록한다.
+    recent_disclosures_tool.__annotations__["return"] = Annotated[
+        CallToolResult, list[dict[str, Any]]
+    ]
+    server.tool(name="recent_disclosures", title="최근 DART 공시 찾기", annotations=read_only)(
+        expected_errors(recent_disclosures_tool)
+    )
 
     @server.tool(title="공시 원문 읽기", annotations=read_only)
     @expected_errors

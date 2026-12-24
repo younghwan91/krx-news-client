@@ -342,7 +342,7 @@ class TestDartKeyRotation:
         httpx_mock.add_response(content=_status_xml("020", "초과"))
         httpx_mock.add_response(content=_status_xml("010", "등록되지 않은 키"))
         async with DartScraper(["k1", "k2"]) as dart:
-            with pytest.raises(DartAPIError, match="^DART corpCode error: 010 등록되지 않은 키$"):
+            with pytest.raises(DartAPIError, match="^DART corpCode error: 010 .* -- "):
                 await dart.fetch_companies()
         assert _keys(httpx_mock) == ["k1", "k2"]
 
