@@ -14,9 +14,9 @@ pytest
 pytest tests/test_models.py -v
 pytest tests/test_scrapers.py::TestBaseScraper::test_make_article -v
 
-# Lint & format
-ruff check src/
-ruff format src/
+# Lint and types (CI runs these; the repo is not ruff-formatted, so do not run `ruff format`)
+ruff check src/ tests/
+pip install mypy && mypy
 ```
 
 ## Architecture
@@ -26,5 +26,5 @@ ruff format src/
 ### Key layers
 
 - `scrapers/base.py` — `BaseScraper`: shared httpx client, retry/backoff, throttling, user-agent rotation
-- `scrapers/{toss,dart}.py` — one scraper per source
+- `scrapers/{dart,yonhap,naver,toss}.py` — one scraper per source (Toss has rejected session-less requests since about 2026-10-30)
 - `models/schemas.py` — `NewsArticle`, `Disclosure`, `NewsCategory`, `NewsSource`

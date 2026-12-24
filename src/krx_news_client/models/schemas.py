@@ -122,7 +122,7 @@ class NewsArticle(BaseModel):
         news_type: 소스 기사 유형(토스 newsType).
         nation: 기사 대상 시장(토스: KR/US).
         sentiment: 소스가 붙인 감성 라벨(토스 상세: POSITIVE 등).
-        original_url: 언론사 원문 URL(토스 상세).
+        original_url: 언론사 원문 URL(연합뉴스·네이버, 토스는 상세).
     """
 
     id: str = Field(description="고유 ID (source:hash)")
@@ -143,7 +143,9 @@ class NewsArticle(BaseModel):
     news_type: str = Field(default="", description="소스 기사 유형 (토스 newsType)")
     nation: str = Field(default="", description="기사 대상 시장 (토스: KR/US)")
     sentiment: str = Field(default="", description="소스가 붙인 감성 라벨 (토스 상세: POSITIVE 등)")
-    original_url: str = Field(default="", description="언론사 원문 URL (토스 상세)")
+    original_url: str = Field(
+        default="", description="언론사 원문 URL (연합뉴스·네이버, 토스는 상세)"
+    )
 
 
 class Disclosure(BaseModel):

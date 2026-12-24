@@ -799,8 +799,9 @@ def build_parser() -> argparse.ArgumentParser:
             command: 명령 이름. ``DEFAULT_LIMITS`` 에서 도움말의 기본 건수를 찾는다.
             csv_file: False 면 ``--csv`` 를 붙이지 않는다(네이버 약관상 저장 금지).
         """
+        csv_note = ", --csv 는 전부" if csv_file else ""
         p.add_argument("--limit", "-n", type=int, default=None,
-                       help=f"최대 건수 (기본 {DEFAULT_LIMITS[command]}, --csv 는 전부)")
+                       help=f"최대 건수 (기본 {DEFAULT_LIMITS[command]}{csv_note})")
         fmt = p.add_mutually_exclusive_group()
         fmt.add_argument("--json", action="store_true", help="JSON 으로 출력")
         if csv_file:
@@ -925,7 +926,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
 
     Returns:
         프로세스 종료 코드. 0 성공, 1 외부 서비스 실패(DART·네이버·연합뉴스·
-        HTTP)나 출력 실패(``--csv`` 경로·디스크), 2 잘못된 인자·키 없음(``ValueError``), 130 Ctrl+C.
+        HTTP)나 출력 실패(``--csv`` 경로·디스크), 2 잘못된 인자·네이버 키
+        없음(``ValueError``), 130 Ctrl+C.
 
     Raises:
         SystemExit: argparse 가 끝낼 때(``--help``·``--version``·잘못된 옵션),

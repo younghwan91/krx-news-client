@@ -10,11 +10,11 @@
 |---|---|---|---|---|---|
 | 공시 목록 | ✅ 공식 API | — | — | — | ✅ OpenDART를 감쌈 |
 | 공시 원문 | ✅ `document.xml`(zip) | — | — | — | ✅ 압축 해제·본문 텍스트까지 |
-| 뉴스 제목·요약 | — | ✅ 검색 API(키워드) | — | — | ✅ 토스증권 피드 |
-| 기사 본문 | — | 검색 API는 요약만 | — | — | ✅ 토스 기사 상세 |
-| 종목코드로 뉴스 찾기 | — | 키워드 검색 | — | — | ✅ 종목별 뉴스 페이징 |
+| 뉴스 제목·요약 | — | ✅ 검색 API(키워드) | — | — | ✅ 연합뉴스 RSS, 네이버 검색 API |
+| 기사 본문 | — | 검색 API는 요약만 | — | — | — (토스만 되는데 2026-10-30 무렵부터 막힘) |
+| 종목코드로 뉴스 찾기 | — | 키워드 검색 | — | — | 네이버는 회사명 검색, 연합뉴스는 `회사명[005930]` 표기로 거름 |
 | 시세·시가총액·PER/PBR | — | — | ✅ | ✅ | — (다루지 않음) |
-| 키·계정 | 인증키 | 검색 API는 Client ID·Secret | 일부 API는 KRX 회원 계정 | 소스에 따라 | DART만 인증키 |
+| 키·계정 | 인증키 | 검색 API는 Client ID·Secret | 일부 API는 KRX 회원 계정 | 소스에 따라 | DART 인증키, 네이버 Client ID·Secret. 연합뉴스는 없음 |
 | 반환 형식 | 원본 JSON | 원본 JSON | pandas DataFrame | pandas DataFrame | Pydantic 모델 |
 
 정리하면 pykrx와 FinanceDataReader는 **시세·지표** 도구이고, OpenDART와 네이버 검색 API는 **원천 API**입니다. krx-news-client는 그 사이에서 **공시와 뉴스를 같은 모델로 묶는 얇은 클라이언트**입니다. 시세나 재무가 필요하면 pykrx·FinanceDataReader·[krx-fundamentals-client](https://github.com/younghwan91/krx-fundamentals-client)를 함께 쓰면 됩니다.
@@ -38,7 +38,7 @@
 - `fetch_document`가 원문 zip을 풀어 마크업과 태그를 걷어낸 본문 텍스트를 함께 줍니다.
 - 정정 공시 여부(`is_correction`), 접수번호 기준 중복 제거(`Deduplicator`), 로그에서 키 가리기가 들어 있습니다.
 
-**직접 호출이 더 나은 경우**: 재무정보·지분공시 같은 공시검색 외의 API가 필요하거나, 특정 기업(`corp_code`)만 좁혀 검색하고 싶을 때입니다. krx-news-client는 공시검색과 원문만 다루고, 종목별 공시는 전체 시장을 받아 `ticker`로 거릅니다.
+**직접 호출이 더 나은 경우**: 재무정보·지분공시 같은 공시검색 외의 API가 필요할 때입니다. krx-news-client는 공시검색과 원문만 다룹니다. 종목을 10개까지 주면 회사별(`corp_code`)로 검색하고, 그보다 많으면 전체 시장을 받아 거릅니다.
 
 ### 코드 비교: 하루치 공시 목록
 
@@ -83,7 +83,7 @@ async with DartScraper.from_env() as dart:   # DART_API_KEY, _2, _3
 
 **네이버 금융 페이지 스크래핑** 은 공식 API가 아닙니다. 2026-11-26 확인 시 `finance.naver.com/robots.txt`와 `m.stock.naver.com/robots.txt` 모두 일반 크롤러에 `Disallow: /`를 두고 있고, 예전에 많이 쓰던 종목 뉴스 목록 경로(`/item/news_news.naver`)는 HTTP 410을 돌려줬습니다. HTML 구조가 바뀌면 파서를 고쳐야 한다는 점도 감안해야 합니다.
 
-**krx-news-client와의 차이**: krx-news-client는 네이버를 쓰지 않습니다. 뉴스는 토스증권에서 받는데, 토스는 기사마다 종목코드(`stockCodes`)를 붙여 주므로 종목코드로 바로 뉴스를 찾고, 기사 상세에서 본문 전체·요약 문장·감성 라벨·언론사 원문 URL을 받습니다. 대신 토스는 **비공식 내부 API**라 예고 없이 막힐 수 있습니다(아래 "한계" 참고).
+**krx-news-client와의 차이**: krx-news-client는 네이버 검색 API와 연합뉴스 RSS를 감싸 둘 다 `NewsArticle`로 돌려줍니다. 페이지 넘기기, `since` 이후만 받기, 태그 제거, KST 시각 변환을 대신합니다. 네이버 금융 페이지는 긁지 않습니다. 종목코드가 붙은 뉴스를 주던 토스증권은 지금 막혀 있습니다(아래 "한계" 참고).
 
 ## pykrx
 
