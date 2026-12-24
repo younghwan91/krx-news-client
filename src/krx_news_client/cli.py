@@ -20,6 +20,7 @@ import argparse
 import asyncio
 import csv
 import json
+import logging
 import os
 import sys
 from collections.abc import Sequence
@@ -54,6 +55,8 @@ from krx_news_client.settings import (
     WATCH_LIMITS,
     Settings,
 )
+
+logger = logging.getLogger(__name__)
 
 # 아래 두 간격의 정의는 ``settings.WATCH_LIMITS`` 다. 모듈 상수는 하위호환 별칭이다.
 #: 연합뉴스 RSS 를 이보다 자주 부르지 않는다 -- 공개 피드에 예의를 지킨다.
@@ -511,6 +514,7 @@ async def watch_once(
     feeds: Sequence[str],
     *,
     dart_errors: list[Exception] | None = None,
+    failed_feeds: list[str] | None = None,
 ) -> list[NewsArticle | Disclosure]:
     """한 바퀴: 처음 보는 기사·공시만, 오래된 것부터.
 
@@ -524,8 +528,10 @@ async def watch_once(
         codes: 남길 6자리 종목코드. 비면 전 종목.
         feeds: 읽을 연합뉴스 섹션(``FEEDS`` 의 키).
         dart_errors: 주면 DART 쪽 오류(``WATCH_DART_ERRORS``)를 올리지 않고 여기에
-            담은 뒤 이번 바퀴의 기사만 돌려준다(``krx-news watch`` 가 쓴다). None 이면
-            그대로 올린다.
+            담은 뒤 이번 바퀴의 기사만 돌려준다(``krx-news watch`` 가 쓴다). 이때는 목록
+            조회 오류도 담는다 -- 일부만 받은 바퀴를 성공으로 보지 않게. None 이면 목록
+            조회 오류는 로그로 넘기고, 회사 목록 오류와 한도 초과는 그대로 올린다.
+        failed_feeds: 주면 이번 바퀴에 받지 못한 섹션 이름을 여기에 담는다.
 
     Returns:
         새 기사·공시를 ``published_at``(같으면 접수번호) 오름차순으로.
@@ -536,9 +542,15 @@ async def watch_once(
         httpx.HTTPError: ``dart_errors`` 가 None 이고 회사 목록 조회 중 HTTP 오류가 났다.
     """
     found: list[NewsArticle | Disclosure] = []
-    for a in seen.filter_new(await yna.scrape_news(feeds)):
-        if not codes or codes & set(a.tickers):
-            found.append(a)
+    for feed in feeds:
+        try:
+            articles = await yna.scrape_news([feed], strict=True)
+        except (YonhapFeedError, httpx.HTTPError) as e:
+            logger.warning("Failed to scrape Yonhap feed %s: %s", feed, e)
+            if failed_feeds is not None:
+                failed_feeds.append(feed)
+            continue
+        found.extend(a for a in seen.filter_new(articles) if not codes or codes & set(a.tickers))
     if dart is not None:
         # 오늘 것만 -- 폴링마다 어제까지 훑으면 키 하루 한도(2만 건)를 금방 넘긴다.
         # 폴링이라 관용: 한 바퀴의 DART 오류는 로그로 넘기고 다음 바퀴에 다시 받는다.
@@ -546,7 +558,7 @@ async def watch_once(
         # 여기서 받아 둔다. 그래야 이미 본 것으로 표시한 기사를 잃지 않는다.
         try:
             disclosures = await recent_disclosures(
-                dart, tickers=sorted(codes), days=0, limit=None, strict=False
+                dart, tickers=sorted(codes), days=0, limit=None, strict=dart_errors is not None
             )
         except WATCH_DART_ERRORS as e:
             if dart_errors is None:
@@ -648,7 +660,12 @@ async def _cmd_watch(args: argparse.Namespace, out: TextIO) -> int:
         print(style.bold(f"krx-news watch: {target} · {sources} · {args.interval}초마다"), file=out)
     async with YonhapScraper() as yna:
         try:
-            first, last_dart = True, float("-inf")
+            # 시작할 때의 밀린 항목은 --limit 건만 보인다. 첫 폴링이 실패한 소스는 처음 성공한
+            # 바퀴에 밀린 항목이 온다 -- 그것을 "새로 뜬 것"으로 찍지 않게 소스마다 따로 센다.
+            feeds = args.feed or ["market"]
+            feeds_pending, dart_pending = set(feeds), True
+            started = datetime.now(tz=KST)
+            last_dart = float("-inf")
             quota_day: date | None = None  # 한도를 넘긴 KST 날짜. 그날은 공시를 쉰다
             loop = asyncio.get_running_loop()
             while True:
@@ -661,16 +678,27 @@ async def _cmd_watch(args: argparse.Namespace, out: TextIO) -> int:
                 if poll_dart:
                     last_dart = loop.time()
                 errors: list[Exception] = []
+                failed: list[str] = []
                 items = await watch_once(
-                    yna, dart if poll_dart else None, seen, codes, args.feed or ["market"],
-                    dart_errors=errors,
+                    yna, dart if poll_dart else None, seen, codes, feeds,
+                    dart_errors=errors, failed_feeds=failed,
                 )
                 for e in errors:
                     if isinstance(e, DartQuotaExceededError):
                         quota_day = today
                     _warn_dart_error(e, args.dart_interval)
-                if first and not args.backlog:
-                    items = _first_batch(items, args.limit)
+                first_feeds = bool(feeds_pending - set(failed))
+                first_dart = dart_pending and poll_dart and not errors
+                if not args.backlog and (first_feeds or first_dart):
+                    old = [
+                        x for x in items
+                        if (first_dart if isinstance(x, Disclosure)
+                            else first_feeds and x.published_at < started)
+                    ]
+                    hidden = {id(x) for x in old} - {id(x) for x in _first_batch(old, args.limit)}
+                    items = [x for x in items if id(x) not in hidden]
+                feeds_pending &= set(failed)
+                dart_pending = dart_pending and not first_dart
                 for x in items:
                     if args.json:
                         line = _watch_json(x)
@@ -679,7 +707,6 @@ async def _cmd_watch(args: argparse.Namespace, out: TextIO) -> int:
                     else:
                         line = _article_line(x, style)
                     print(line, file=out, flush=True)
-                first = False
                 if args.once:
                     return 0
                 await asyncio.sleep(args.interval)
