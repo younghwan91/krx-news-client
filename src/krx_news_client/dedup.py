@@ -33,7 +33,8 @@ def default_key(item: NewsArticle | Disclosure) -> Hashable:
 
 
 class Deduplicator(Generic[T]):
-    """본 적 없는 항목만 통과시킨다. 메모리는 최근 ``max_size`` 개로 제한한다.
+    """본 적 없는 항목만 통과시킨다. 메모리는 최근 ``max_size`` 개(한 번에 온 묶음이 더 크면 그
+    묶음 크기)로 제한한다.
 
     Example::
 
@@ -70,7 +71,7 @@ class Deduplicator(Generic[T]):
         """기억하고 있는 키 수.
 
         Returns:
-            ``max_size`` 이하의 정수.
+            ``max_size`` 와 마지막 묶음 크기 중 큰 값 이하의 정수.
         """
         return len(self._seen)
 
@@ -97,14 +98,18 @@ class Deduplicator(Generic[T]):
             처음 보는 항목들(입력 순서).
         """
         fresh: list[T] = []
+        batch: set[Hashable] = set()
         for item in items:
             k = self._key(item)
+            batch.add(k)
             if k in self._seen:
                 self._seen.move_to_end(k)
                 continue
             self._seen[k] = None
             fresh.append(item)
-        while len(self._seen) > self._max_size:
+        # 이번 묶음이 max_size 보다 크면 묶음 크기까지 기억한다. 그 안에서 버리면 같은 묶음이 다시
+        # 올 때 버린 항목이 매번 새것으로 나온다.
+        while len(self._seen) > max(self._max_size, len(batch)):
             self._seen.popitem(last=False)
         return fresh
 

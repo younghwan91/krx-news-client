@@ -41,6 +41,9 @@ find_company("현대자동차")                                         # Compan
 
 df = to_dataframe(get_disclosures(["삼성전자"], days=365))          # pip install 'krx-news-client[pandas]'
 df.to_csv("삼성전자.csv", encoding="utf-8-sig")                     # 엑셀에서 한글이 깨지지 않게 BOM
+
+import pandas as pd  # 다시 읽을 때 dtype 이 없으면 005930 이 5930 이 된다
+pd.read_csv("삼성전자.csv", dtype={"ticker": str, "corp_code": str, "rcept_no": str}, parse_dates=["published_at"])
 ```
 
 부를 때마다 연결을 새로 연다. 폴링 루프나 백필은 아래 비동기 클래스를 쓴다. `to_dataframe`의 시각 열은 KST 시간대를 그대로 가진다 -- naive로 바꾸면 DB에서 9시간 밀린다.

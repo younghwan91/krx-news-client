@@ -47,7 +47,7 @@ def _article(n: int, title: str, tickers: list[str] | None = None) -> NewsArticl
         title=title,
         url=f"https://example.com/{n}",
         tickers=tickers or [],
-        published_at=datetime(2026, 12, 6, 9, 0),
+        published_at=datetime(2026, 12, 6, 9, 0, tzinfo=KST),
     )
 
 
@@ -72,6 +72,12 @@ def test_stock_alert_check_once_alerts_matches_once(stock_alert: ModuleType) -> 
     new = _article(4, "현대차 전기차 판매 증가")
     second = stock_alert.check_once([*articles, new], dedup)
     assert [(name, a.id) for name, a in second] == [("현대차", "yonhap:4")]
+
+
+def test_stock_alert_reports_every_matching_stock(stock_alert: ModuleType) -> None:
+    both = _article(1, "외국인 순매수 상위", tickers=["005930", "000660"])
+    names = [name for name, _ in stock_alert.check_once([both], Deduplicator())]
+    assert names == ["삼성전자", "SK하이닉스"]
 
 
 def test_stock_alert_check_once_ignores_unwatched(stock_alert: ModuleType) -> None:

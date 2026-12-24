@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field
 
 KST = ZoneInfo("Asia/Seoul")
 
@@ -29,6 +30,24 @@ def _now_kst() -> datetime:
         지금 시각(KST tz-aware).
     """
     return datetime.now(tz=KST)
+
+
+def _to_kst(moment: datetime) -> datetime:
+    """tz 있는 시각을 같은 순간의 KST 로 바꾼다.
+
+    Args:
+        moment: tz 있는 시각.
+
+    Returns:
+        ``KST`` tz 가 붙은 시각.
+    """
+    return moment.astimezone(KST)
+
+
+#: 모델의 시각 필드. tz 없는 값은 검증 오류로 거부한다 -- KST 인지 UTC 인지 알 수 없어, 받아들이면
+#: 9시간 밀린 시각이 조용히 섞인다. tz 가 있으면 KST 로 통일한다(JSON 에서 되읽은 고정 오프셋과
+#: 섞여도 DataFrame 시각 열이 한 dtype 이 된다).
+KstDatetime = Annotated[AwareDatetime, AfterValidator(_to_kst)]
 
 
 def is_correction(report_nm: str) -> bool:
@@ -118,8 +137,8 @@ class NewsArticle(BaseModel):
         description="관련 종목코드. 한국 종목은 6자리(e.g. 005930), 해외 종목은 소스 원본 코드",
     )
     author: str = ""
-    published_at: datetime
-    collected_at: datetime = Field(default_factory=_now_kst)
+    published_at: KstDatetime
+    collected_at: KstDatetime = Field(default_factory=_now_kst)
     news_id: str = Field(default="", description="소스 고유 기사 ID (토스 newsId, 연합뉴스 AKR…)")
     news_type: str = Field(default="", description="소스 기사 유형 (토스 newsType)")
     nation: str = Field(default="", description="기사 대상 시장 (토스: KR/US)")
@@ -155,8 +174,8 @@ class Disclosure(BaseModel):
     company: str
     ticker: str
     disclosure_type: str = ""
-    published_at: datetime
-    collected_at: datetime = Field(default_factory=_now_kst)
+    published_at: KstDatetime
+    collected_at: KstDatetime = Field(default_factory=_now_kst)
     rcept_no: str = Field(default="", description="DART 접수번호. 같은 날 공시의 순서·중복 제거 키")
     corp_code: str = Field(default="", description="DART 고유번호(8자리)")
     corp_cls: str = Field(default="", description="법인구분 Y=유가 K=코스닥 N=코넥스 E=기타")

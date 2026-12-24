@@ -10,7 +10,7 @@ import csv
 import io
 import json
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 
@@ -32,7 +32,7 @@ def _filing(no: str = "20261204000387") -> Disclosure:
     return Disclosure(
         id=f"dart:{no}", source=NewsSource.DART, title="주요사항보고서(자기주식처분결정)",
         url=f"https://dart.fss.or.kr/dsaf001/main.do?rcept_no={no}", company="인텔리안테크",
-        ticker="189300", published_at=datetime(2026, 12, 4, tzinfo=KST), rcept_no=no,
+        ticker="009300", published_at=datetime(2026, 12, 4, tzinfo=KST), rcept_no=no,
     )
 
 
@@ -69,6 +69,25 @@ def test_news_and_filings_share_one_frame():
 def test_empty_input_keeps_common_columns():
     df = to_dataframe([])
     assert df.empty and {"published_at", "source", "title", "url"} <= set(df.columns)
+    assert df["published_at"].dtype == to_dataframe([_filing()])["published_at"].dtype
+    assert list(df["published_at"].dt.date) == []
+
+
+def test_reloaded_and_foreign_times_stay_one_datetime_column():
+    fresh, article = _filing(), _article()
+    reloaded = Disclosure.model_validate_json(fresh.model_dump_json())
+    utc = NewsArticle(**{**article.model_dump(), "published_at": datetime(2026, 12, 4, tzinfo=UTC)})
+    df = to_dataframe([fresh, reloaded, utc])
+    assert list(df["published_at"].dt.hour) == [0, 0, 9]  # object 열이면 .dt 가 실패한다
+
+
+def test_csv_reads_back_with_the_documented_options(tmp_path):
+    path = tmp_path / "x.csv"
+    to_dataframe([_filing()]).to_csv(path, index=False, encoding="utf-8-sig")
+    codes = {"ticker": str, "corp_code": str, "rcept_no": str}
+    df = pd.read_csv(path, dtype=codes, parse_dates=["published_at"])
+    assert df.loc[0, "ticker"] == "009300" and df.loc[0, "rcept_no"] == "20261204000387"
+    assert df["published_at"].dt.hour.tolist() == [0]
 
 
 def test_companies_frame():
