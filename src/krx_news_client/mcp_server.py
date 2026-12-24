@@ -77,7 +77,7 @@ def build_server(
     try:
         from mcp.server.mcpserver import MCPServer
         from mcp.server.mcpserver.exceptions import ToolError
-        from mcp_types import ToolAnnotations
+        from mcp.types import ToolAnnotations
     except ImportError as e:  # pragma: no cover - 설치 안내
         raise SystemExit(
             "krx-news-client-mcp needs the mcp extra: pip install 'krx-news-client[mcp]'"

@@ -37,14 +37,13 @@
 | 비용 | P4 | `watch` 가 폴링마다 오늘 공시를 처음부터 다시 받는다. #71 의 실제 요청 확인(2026-12-07)에서 같은 날 안의 순서가 접수번호 순이 아니라고 나왔다. 그래서 "한 페이지가 모두 본 접수번호면 멈춤" 은 새 공시를 놓칠 수 있어 넣지 않았다 | `cli.py` `watch_once`, `queries.py` |
 | 입력 경계 | 6절 | MCP `limit`·`max_chars` 에 상한이 없다 | `mcp_server.py` |
 | 성능 | P5–P8 | 회사별 조회를 하나씩 기다린다. 회사 목록 첫 로드가 겹칠 수 있다. MCP 가 호출마다 클라이언트를 새로 연다. `_suggest` 가 색인을 다시 만든다. 네이버 `sim` 정렬에는 조기 종료가 없다 | `queries.py`, `companies.py`, `mcp_server.py`, `scrapers/naver.py` |
-| 데드 코드 | 4절 | 중복 구현을 한 곳으로 모은다: `_since_to_datetime`, `parse_pub_date`=`parse_rss_date`, `_TAG_RE`. `mcp_types` import 는 `mcp.types` 로 바꾼다. scripts 의 `SERIES` 와 `--with numpy` 도 정리한다 | `scrapers/toss.py`, `scrapers/naver.py`, `scrapers/yonhap.py`, `mcp_server.py`, `scripts/` |
 | 점검 | 6절 | `doctor` 가 mcp 2.x 인지까지는 보지 않는다 | `doctor.py` |
 
 ### 2.1 순서
 
 1. **기능이 꺼지는 경계**: MCP 상한.
 2. **비용**: P4, 그다음 P5–P8. P4 는 3.3 의 다른 멈춤 규칙이 먼저 있어야 한다.
-3. **정리**: 데드 코드, `doctor` mcp 버전. 3.1 과 함께 하면 한 번에 끝난다.
+3. **정리**: `doctor` mcp 버전.
 
 ## 3. 구조 확장 방향
 
@@ -54,16 +53,11 @@
 
 - 지금 상태:
   - `queries.py` 와 `companies.py` 는 `normalize_stock_code` 하나 때문에 차단된 `scrapers/toss.py` 를 import 한다(ARCHITECTURE 4절).
-  - 같은 함수가 여러 곳에 있다:
-    - `_since_to_datetime`: `toss.py`, `naver.py`
-    - `parse_pub_date`·`parse_rss_date`: `naver.py`, `yonhap.py`
-    - `_TAG_RE`: `toss.py`, `naver.py`
 - 방향:
-  - 종목코드 규칙(`normalize_stock_code`·`looks_like_code`·`check_ticker`·`extract_tickers`)은 의존 없는 `tickers.py` 하나에 모은다. 시간 변환은 `models/schemas.py` 의 `KST` 곁에 둔다.
+  - 종목코드 규칙(`normalize_stock_code`·`looks_like_code`·`check_ticker`·`extract_tickers`)은 의존 없는 `tickers.py` 하나에 모은다. 시간 변환은 지금 `scrapers/base.py` 한 곳에 있다.
   - 공개 이름은 기존 모듈에서 다시 내보내 호환을 지킨다.
 - 효과:
   - #66(문자열 `tickers`)과 #74(소문자 코드)가 여러 곳에 나눠 넣은 정규화가 한 곳으로 모인다.
-  - naive datetime 거부(2절)도 같은 자리에 둔다.
 
 ### 3.2 예외에 공통 기반 클래스
 

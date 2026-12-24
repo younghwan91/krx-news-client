@@ -4,7 +4,7 @@
 RSS(재배포·AI 이용 금지)와 네이버 검색(제3자 제공 금지)은 공개 README 그림에 쓸 수 없다.
 DART 는 금융감독원 공식 Open API 라 이 제약이 없다.
 
-실행 (레포 루트, 공통 접두 ``uv run --with matplotlib --with numpy python``):
+실행 (레포 루트, 공통 접두 ``uv run --with matplotlib python``):
     scripts/make_hero.py              # 실수집 → docs/images/hero-data.json → PNG 두 장
     scripts/make_hero.py --from-json  # 저장된 JSON 으로 다시 그리기 (네트워크 없음)
 

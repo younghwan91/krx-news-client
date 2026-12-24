@@ -122,7 +122,7 @@ show_error_codes = true
 
 # 타입 정보가 없는 서드파티(또는 선택 설치 extra)는 import 만 허용한다.
 [[tool.mypy.overrides]]
-module = ["lxml.*", "pandas.*", "bs4.*", "mcp.*", "mcp_types.*"]
+module = ["lxml.*", "pandas.*", "mcp.*"]
 ignore_missing_imports = true
 
 # 오류를 끄는 기준선은 두지 않는다 -- 새 오류는 코드를 고친다(2026-12-07 첫 기준선 2건을 고쳐 지움).

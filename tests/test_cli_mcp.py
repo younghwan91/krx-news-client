@@ -291,8 +291,12 @@ def test_cli_watch_refuses_aggressive_polling(argv):
 async def test_watch_once_only_returns_new_items(sources):
     seen = Deduplicator()
     async with YonhapScraper() as yna, DartScraper("k") as dart:
-        first = await watch_once(yna, dart, seen, set(), ["market"])
-        again = await watch_once(yna, dart, seen, set(), ["market"])
+        first = await watch_once(
+            yna, dart, seen, set(), ["market"], dart_errors=[], failed_feeds=[]
+        )
+        again = await watch_once(
+            yna, dart, seen, set(), ["market"], dart_errors=[], failed_feeds=[]
+        )
     assert first and again == []
 
 

@@ -21,7 +21,6 @@
 from __future__ import annotations
 
 import html
-import re
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from typing import Any
@@ -35,7 +34,12 @@ from krx_news_client.scrapers.base import (
     parse_rfc822_date,
     since_to_datetime,
 )
-from krx_news_client.scrapers.toss import is_stock_code, normalize_stock_code, ticker_list
+from krx_news_client.scrapers.toss import (
+    _TAG_RE,
+    is_stock_code,
+    normalize_stock_code,
+    ticker_list,
+)
 from krx_news_client.scrapers.yonhap import extract_tickers
 from krx_news_client.settings import NAVER_CLIENT_ID_ENV, NAVER_CLIENT_SECRET_ENV, Settings
 
@@ -55,7 +59,6 @@ KEY_HELP = (
 #: ``scrape_news()`` 가 기본으로 찾는 시장 전체 검색어.
 DEFAULT_MARKET_QUERIES: tuple[str, ...] = ("증시",)
 
-_TAG_RE = re.compile(r"<[^>]+>")
 
 
 class NaverAPIError(RuntimeError):
@@ -265,8 +268,7 @@ class NaverNewsScraper(BaseScraper):
         """
         if not 1 <= limit <= MAX_START + MAX_DISPLAY - 1:
             raise ValueError(f"limit must be 1..{MAX_START + MAX_DISPLAY - 1} (got {limit})")
-        # 대문자로 바꾼 뒤 A 를 벗긴다 -- 거꾸로 하면 ``a005930`` 이 ``A005930`` 으로 남는다.
-        codes = [normalize_stock_code(str(t).upper()) for t in ticker_list(tickers)]
+        codes = [normalize_stock_code(t).upper() for t in ticker_list(tickers)]
         bad = [t for t in codes if not is_stock_code(t)]
         if bad:  # 이름은 기사에 붙일 수 없다 -- 조용히 틀린 tickers 를 만들지 않는다
             raise ValueError(f"tickers must be 6-character KRX codes like 005930, got {bad}")

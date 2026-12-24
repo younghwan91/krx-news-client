@@ -33,17 +33,11 @@ P = {
         surface="#ffffff", surface2="#f6f8fa", grid="#e5e7eb",
         ink="#0b0f19", ink2="#4b5563", ink3="#9ca3af",
         blue="#2563EB", amber="#B45309", green="#059669", violet="#7C3AED",
-        blue_wash="#2563EB1a", amber_wash="#B453091a", green_wash="#0596691a",
-        good="#059669", warn="#B45309", bad="#DC2626",
-        seq=["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"],
     ),
     "dark": dict(
         surface="#0d1117", surface2="#161b22", grid="#30363d",
         ink="#e6edf3", ink2="#9da7b3", ink3="#6e7681",
         blue="#3B82F6", amber="#D97706", green="#059669", violet="#8B5CF6",
-        blue_wash="#3B82F626", amber_wash="#D9770626", green_wash="#05966926",
-        good="#059669", warn="#D97706", bad="#F87171",
-        seq=["#0d366b", "#184f95", "#256abf", "#3987e5", "#6da7ec", "#9ec5f4", "#cde2fb"],
     ),
 }
 
@@ -86,14 +80,14 @@ def apply(mode: str) -> dict:
     return p
 
 
-def render_both(draw, out_dir="docs/images", name="hero", figsize=(12, 5), ncols=1, nrows=1, **subplot_kw):
-    """draw(fig, ax_or_axes, p) 를 light/dark 로 두 번 호출해 PNG 두 장을 저장한다."""
+def render_both(draw, out_dir="docs/images", name="hero", figsize=(12, 5)):
+    """draw(fig, ax, p) 를 light/dark 로 두 번 호출해 PNG 두 장을 저장한다."""
     import pathlib
     out = pathlib.Path(out_dir); out.mkdir(parents=True, exist_ok=True)
     paths = []
     for mode in ("light", "dark"):
         p = apply(mode)
-        fig, ax = plt.subplots(nrows, ncols, figsize=figsize, **subplot_kw)
+        fig, ax = plt.subplots(figsize=figsize)
         draw(fig, ax, p)
         path = out / f"{name}-{mode}.png"
         fig.savefig(path)
