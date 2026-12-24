@@ -446,7 +446,7 @@ class DartScraper(BaseScraper):
         self.api_key = self.api_keys[0] if self.api_keys else ""
         self._key_cursor = 0
         #: 마지막 응답이 한도 초과(020)였던 키. 빼지 않고 순서만 뒤로 미룬다 -- 한도가 언제
-        #: 풀리는지 몰라도 되고, 다시 성공하면 표시를 지운다.
+        #: 풀리는지 몰라도 되고, 나머지 키가 막혀 다시 써 봤을 때 성공하면 표시를 지운다.
         self._exhausted: set[str] = set()
 
     @classmethod

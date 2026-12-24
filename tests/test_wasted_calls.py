@@ -55,7 +55,12 @@ async def test_exhausted_keys_are_still_tried_and_recover(httpx_mock):
         used.clear()
         for _ in range(4):
             await _search(dart)
-    assert len(used) == 4 and set(used) == {"k1", "k2"}
+        assert len(used) == 4  # 풀린 뒤에는 요청마다 한 번이면 된다
+        [working] = set(used)  # 표시가 남은 키는 이 키가 막힐 때까지 뒤에 있다
+        exhausted.add(working)
+        used.clear()
+        await _search(dart)
+    assert set(used) == {"k1", "k2"}
 
 
 def test_overlapping_lookups_download_the_company_list_once(httpx_mock):
@@ -74,7 +79,8 @@ def test_overlapping_lookups_download_the_company_list_once(httpx_mock):
 
 
 async def test_a_failed_company_download_does_not_block_the_next(httpx_mock):
-    httpx_mock.add_response(url=CORP_CODE_URL, json={"status": "020", "message": "m"})
+    quota = b"<result><status>020</status><message>m</message></result>"
+    httpx_mock.add_response(url=CORP_CODE_URL, content=quota)
     httpx_mock.add_response(url=CORP_CODE_URL, content=corp_code_zip())
     async with DartScraper("k") as dart:
         first, second = await asyncio.gather(
