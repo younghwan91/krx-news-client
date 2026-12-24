@@ -362,7 +362,8 @@ class TestDartKeyRotation:
             payload = await dart.search_disclosures(bgn_de="20261204", end_de="20261204")
             assert payload["list"] == [] and payload["total_page"] == 0
             assert await dart.fetch_document("20261204000001") == []
-        assert _keys(httpx_mock) == ["k1", "k2", "k1", "k2"]
+        # 요청마다 시작 키가 한 칸 옮겨 가고, 두 키를 한 번씩만 쓴다.
+        assert _keys(httpx_mock) == ["k1", "k2", "k2", "k1"]
 
     async def test_cursor_carries_across_calls_and_endpoints(self, httpx_mock):
         httpx_mock.add_response(json=_ok([]))
